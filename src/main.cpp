@@ -13,13 +13,11 @@ extern "C" void ios_setIdleTimerDisabled(bool disabled);
 
 int main(int argc, char *argv[])
 {
-    if (!qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) {
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
-        qputenv("QT_SCALE_FACTOR","0.25");
+    qputenv("QT_SCALE_FACTOR", "0.25");
 #else
-        qputenv("QT_SCALE_FACTOR","0.4");
+    qputenv("QT_SCALE_FACTOR", "0.4");
 #endif
-    }
     QGuiApplication app(argc, argv);
 
     QFontIcon::addFont(QString(":/qt/qml/")+MAIN_UI_NAME+"/res/fontawesome-webfont-v6.6.0-brands-400.ttf");

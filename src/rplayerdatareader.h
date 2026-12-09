@@ -107,7 +107,7 @@ public:
             if (updateObject.value("info").toString().isEmpty()) {
                 list.removeAt(i);
             } else {
-                if (item.value("icon").isString() && updateObject.value("icon").isString()) {
+                if (item.value("icon").isString()) {
                     updateObject["icon"] = item.value("icon");
                 }
                 updateObject["path"] = item.value("path");

@@ -3,11 +3,15 @@ import QtQuick.Controls
 import QtMultimedia
 
 Item {
+    id: root
     implicitHeight : 1920
     implicitWidth : 1080
+    clip: true
 
     property bool enableFullScreen: false
     property var playbackRate: 1.0
+    property real gestureOffset: 0
+    property bool gestureBusy: stackView.busy || reboundAnimation.running
     property alias fullScreen: videoOutputFull.visible
     property alias paused: pauseIcon.visible
 
@@ -20,6 +24,15 @@ Item {
     AudioOutput {
         id: audioOutput
         device: devices.defaultAudioOutput
+    }
+
+    NumberAnimation {
+        id: reboundAnimation
+        target: root
+        property: "gestureOffset"
+        to: 0
+        duration: 220
+        easing.type: Easing.OutCubic
     }
 
     Button {
@@ -58,8 +71,19 @@ Item {
         id: stackView
         anchors.fill: parent
         initialItem: mediaOutput1
+        clip: true
+        transform: Translate { y: root.gestureOffset }
 
         property bool direction: true
+        property real transitionOffset: 0
+
+        onBusyChanged: {
+            if (!busy && currentItem) {
+                var previous = currentItem === mediaOutput1 ? mediaOutput2 : mediaOutput1;
+                previous.player.stop();
+                previous.imageView.stop();
+            }
+        }
 
         MediaOutput {
             id: mediaOutput1
@@ -129,17 +153,17 @@ Item {
 
         replaceEnter: Transition {
             YAnimator {
-                from: (stackView.direction ? -1 : 1) * -stackView.height
+                from: (stackView.direction ? 1 : -1) * stackView.height + stackView.transitionOffset
                 to: 0
-                duration: 400
+                duration: 260
                 easing.type: Easing.OutCubic
             }
         }
         replaceExit: Transition {
             YAnimator {
-                from: 0
+                from: stackView.transitionOffset
                 to: (stackView.direction ? -1 : 1) * stackView.height
-                duration: 400
+                duration: 260
                 easing.type: Easing.OutCubic
             }
         }
@@ -212,6 +236,9 @@ Item {
     }
 
     function switchVideo(type, source, direction) {
+        reboundAnimation.stop();
+        stackView.transitionOffset = gestureOffset;
+        gestureOffset = 0;
         var currentMediaOutput = stackView.currentItem;
         var nextMediaOutput = (currentMediaOutput === mediaOutput1) ? mediaOutput2 : mediaOutput1;
         var nextPlayer = nextMediaOutput.player;
@@ -237,7 +264,6 @@ Item {
             progressBar.visible = false;
             progressBar.enabled = false;
             progressBarFull.enabled = false;
-            currentMediaOutput.imageView.stop();
             nextMediaOutput.imageView.play(source.path);
             var imageAudio = source.bgm;
             if(typeof imageAudio === "undefined") {
@@ -252,6 +278,8 @@ Item {
             if(typeof imageAudio === "undefined" || imageAudio === null || imageAudio === "") {
                 currentPlayer.audioOutput = null;
                 nextPlayer.audioOutput = null;
+                nextPlayer.stop();
+                nextPlayer.source = "";
             } else {
                 nextPlayer.source = imageAudio;
                 nextPlayer.play();
@@ -261,6 +289,18 @@ Item {
             stackView.direction = direction;
             stackView.replace(currentMediaOutput, nextMediaOutput);
             buttonFullScreen.visible = false;
+        }
+    }
+
+    function dragVideo(offset) {
+        if (!gestureBusy && !fullScreen && !paused) {
+            gestureOffset = Math.max(-height, Math.min(height, offset));
+        }
+    }
+
+    function cancelDrag() {
+        if (gestureOffset !== 0) {
+            reboundAnimation.restart();
         }
     }
 
@@ -274,18 +314,22 @@ Item {
     function pause() {
         var currentMediaOutput = stackView.currentItem;
         var currentPlayer = currentMediaOutput.player;
-        if(currentPlayer.playing) {
+        if(!pauseIcon.visible) {
             currentPlayer.pause();
             currentMediaOutput.imageView.pause();
             pauseIcon.visible = true
         } else {
-            currentPlayer.play();
+            if (currentPlayer.source.toString() !== "") {
+                currentPlayer.play();
+            }
             currentMediaOutput.imageView.play();
             pauseIcon.visible = false
         }
     }
 
     function stop() {
+        reboundAnimation.stop();
+        gestureOffset = 0;
         var currentMediaOutput = stackView.currentItem;
         var currentPlayer = currentMediaOutput.player;
         if(currentPlayer.videoOutput === videoOutputFull) {

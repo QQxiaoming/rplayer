@@ -62,6 +62,18 @@ if(BUILD_TESTING)
         target_include_directories(tst_rplayerdatareader PRIVATE src)
         target_link_libraries(tst_rplayerdatareader PRIVATE Qt6::Core Qt6::Network Qt6::Test)
         add_test(NAME rplayerdatareader COMMAND tst_rplayerdatareader)
+
+        qt_add_executable(tst_gestures
+            tests/tst_gestures.cpp
+            src/rplayerdatareader.h
+        )
+        target_include_directories(tst_gestures PRIVATE src)
+        target_compile_definitions(tst_gestures PRIVATE
+            RPLAYER_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/qml"
+        )
+        target_link_libraries(tst_gestures PRIVATE Qt6::Quick Qt6::Network Qt6::Test)
+        add_test(NAME gestures COMMAND tst_gestures)
+        set_tests_properties(gestures PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
 
     find_package(Python3 COMPONENTS Interpreter QUIET)

@@ -396,6 +396,29 @@ Item {
         refreshUserActionIcons();
     }
 
+    function moveToVideo(next) {
+        if (mediaData.length < 2) {
+            videoPlayer.cancelDrag();
+            return;
+        }
+        var startIndex = currentIndex;
+        var step = next ? 1 : -1;
+        do {
+            currentIndex = (currentIndex + step + mediaData.length) % mediaData.length;
+            if (currentIndex === startIndex) {
+                updateFilteredInfo("");
+                updateFilteredTitle("");
+                break;
+            }
+            var video = mediaData[currentIndex];
+            if ((filtered_title === "" || video.title === filtered_title)
+                    && (filtered_info === "" || video.info.indexOf("#" + filtered_info) !== -1)) {
+                break;
+            }
+        } while (true);
+        refreshVideo(next);
+    }
+
     function hideUI(enable){
         var video = mediaData[currentIndex];
         if(typeof video.icon2 !== "undefined") {
@@ -442,6 +465,7 @@ Item {
 
         VideoPlayer {
             id: videoPlayer
+            objectName: "videoPlayer"
             anchors.fill: parent
             anchors.leftMargin: 0
             anchors.topMargin: 0
@@ -858,6 +882,13 @@ Item {
             anchors.topMargin: 0
             
             property bool isLongPress: false
+            property bool gestureCanceled: false
+            property bool gestureActive: false
+            property string axis: ""
+            property real sampleY: 0
+            property double sampleTime: 0
+            property real velocityY: 0
+            readonly property real touchSlop: Math.max(12, Math.min(chickThreshold, height * 0.02))
             
             Timer {
                 id: longPressTimer
@@ -873,100 +904,90 @@ Item {
             }
             
             onPressed: function(touchPoints) {
-                if (touchPoints.length === 1) {
-                    isLongPress = false;
-                    longPressTimer.start();
+                if (touchPoints.length !== 1 || gestureActive || gestureCanceled || videoPlayer.gestureBusy) {
+                    gestureCanceled = true;
+                    longPressTimer.stop();
+                    videoPlayer.cancelDrag();
+                    return;
+                }
+                gestureActive = true;
+                isLongPress = false;
+                axis = "";
+                velocityY = 0;
+                sampleY = touchPoints[0].y;
+                sampleTime = Date.now();
+                longPressTimer.start();
+            }
+
+            onUpdated: function(touchPoints) {
+                if (gestureCanceled || isLongPress || touchPoints.length !== 1 || !mediaData.length) {
+                    return;
+                }
+                var point = touchPoints[0];
+                var dx = point.x - point.startX;
+                var dy = point.y - point.startY;
+                if (Math.max(Math.abs(dx), Math.abs(dy)) > touchSlop) {
+                    longPressTimer.stop();
+                    if (axis === "") {
+                        axis = Math.abs(dy) > Math.abs(dx) ? "vertical" : "horizontal";
+                    }
+                }
+                if (axis === "vertical" && !videoPlayer.fullScreen && !videoPlayer.paused) {
+                    videoPlayer.dragVideo(dy);
+                    var now = Date.now();
+                    if (now - sampleTime >= 30) {
+                        velocityY = (point.y - sampleY) / (now - sampleTime);
+                        sampleY = point.y;
+                        sampleTime = now;
+                    }
                 }
             }
-            
+
             onReleased: function(touchPoints) {
                 longPressTimer.stop();
-                if (touchPoints.length === 1 && !isLongPress) {
+                if (!gestureCanceled && touchPoints.length === 1 && !isLongPress) {
                     var touchPoint = touchPoints[0];
                     if(mediaData.length) {
-                        if ((touchPoint.x - touchPoint.startX < chickThreshold)&&
-                            (touchPoint.x - touchPoint.startX > -chickThreshold)&&
-                            (touchPoint.y - touchPoint.startY < chickThreshold)&&
-                            (touchPoint.y - touchPoint.startY > -chickThreshold) ){
+                        var dx = touchPoint.x - touchPoint.startX;
+                        var dy = touchPoint.y - touchPoint.startY;
+                        if (axis === "" && Math.max(Math.abs(dx), Math.abs(dy)) < touchSlop) {
                             videoPlayer.pause();
-                            return;
-                        }
-                        if(videoPlayer.fullScreen) {
-                            if (touchPoint.startX - touchPoint.x > slideThreshold) {
+                        } else if (videoPlayer.fullScreen) {
+                            if (axis === "horizontal" && dx < -slideThreshold) {
                                 videoPlayer.exitFullScreen();
                                 showNotification("退出全屏", "已退出全屏模式", "#10b981");
-                                return;
                             }
-                        } else {
-                            if(videoPlayer.paused) {
-                                return;
-                            }
-                            if (touchPoint.startY - touchPoint.y > slideThreshold) {
-                                // Slide up to play next video
-                                var startIndex = currentIndex;
-                                currentIndex = (currentIndex + 1) % mediaData.length;
-                                var video = mediaData[currentIndex];
-                                var matchFilter = true;
-                                do {
-                                    if(filtered_title !== "") {
-                                        matchFilter = matchFilter && (video.title === filtered_title);
-                                    }
-                                    if(filtered_info !== "") {
-                                        matchFilter = matchFilter && (video.info.indexOf("#"+filtered_info) !== -1);
-                                    }
-                                    if(!matchFilter) {
-                                        currentIndex = (currentIndex + 1) % mediaData.length;
-                                        video = mediaData[currentIndex];
-                                        matchFilter = true;
-                                        if(currentIndex === startIndex) {
-                                            updateFilteredInfo("");
-                                            updateFilteredTitle("");
-                                            break;
-                                        }
-                                    } else {
-                                        break;
-                                    }
-                                } while(true);
-                                refreshVideo(true);
-                                return;
-                            } else if (touchPoint.y - touchPoint.startY > slideThreshold) {
-                                // Slide down to play previous video
-                                var startIndex = currentIndex;
-                                currentIndex = (currentIndex - 1 + mediaData.length) % mediaData.length;
-                                var video = mediaData[currentIndex];
-                                var matchFilter = true;
-                                do {
-                                    if(filtered_title !== "") {
-                                        matchFilter = matchFilter && (video.title === filtered_title);
-                                    }
-                                    if(filtered_info !== "") {
-                                        matchFilter = matchFilter && (video.info.indexOf("#"+filtered_info) !== -1);
-                                    }
-                                    if(!matchFilter) {
-                                        currentIndex = (currentIndex - 1 + mediaData.length) % mediaData.length;
-                                        video = mediaData[currentIndex];
-                                        matchFilter = true;
-                                        if(currentIndex === startIndex) {
-                                            updateFilteredInfo("");
-                                            updateFilteredTitle("");
-                                            break;
-                                        }
-                                    } else {
-                                        break;
-                                    }
-                                } while(true);
-                                refreshVideo(false);
-                                return;
-                            } else if (touchPoint.startX - touchPoint.x > slideThreshold) {
-                                videoPlayer.switchImage(true);
-                                return;
-                            } else if (touchPoint.x - touchPoint.startX > slideThreshold) {
-                                videoPlayer.switchImage(false);
-                                return;
+                        } else if (!videoPlayer.paused) {
+                            if (axis === "vertical") {
+                                var elapsed = Date.now() - sampleTime;
+                                var recentVelocity = elapsed < 100 ? velocityY : 0;
+                                if (elapsed > 0 && elapsed < 100 && touchPoint.y !== sampleY) {
+                                    recentVelocity = (touchPoint.y - sampleY) / elapsed;
+                                }
+                                var fastFlick = Math.abs(dy) > touchSlop * 2
+                                    && Math.abs(recentVelocity) > 0.8 && dy * recentVelocity > 0;
+                                if (Math.abs(dy) >= Math.min(slideThreshold, height * 0.15) || fastFlick) {
+                                    moveToVideo(dy < 0);
+                                } else {
+                                    videoPlayer.cancelDrag();
+                                }
+                            } else if (axis === "horizontal" && Math.abs(dx) > slideThreshold) {
+                                videoPlayer.switchImage(dx < 0);
                             }
                         }
                     }
                 }
+                gestureCanceled = false;
+                gestureActive = false;
+                axis = "";
+            }
+
+            onCanceled: function(touchPoints) {
+                longPressTimer.stop();
+                gestureCanceled = false;
+                gestureActive = false;
+                axis = "";
+                videoPlayer.cancelDrag();
             }
         }
 

@@ -11,7 +11,9 @@ Item {
     property bool enableFullScreen: false
     property var playbackRate: 1.0
     property real gestureOffset: 0
+    readonly property var currentImageView: stackView.currentItem ? stackView.currentItem.imageView : null
     property bool gestureBusy: stackView.busy || reboundAnimation.running
+        || (currentImageView && currentImageView.animating)
     property alias fullScreen: videoOutputFull.visible
     property alias paused: pauseIcon.visible
 
@@ -88,11 +90,13 @@ Item {
         MediaOutput {
             id: mediaOutput1
             property alias player: mediaPlayer1
+            playbackRate: root.playbackRate
         }
 
         MediaOutput {
             id: mediaOutput2
             property alias player: mediaPlayer2
+            playbackRate: root.playbackRate
         }
 
         MediaPlayer {
@@ -302,6 +306,15 @@ Item {
         if (gestureOffset !== 0) {
             reboundAnimation.restart();
         }
+        if (currentImageView && currentImageView.visible) {
+            currentImageView.cancelDrag();
+        }
+    }
+
+    function dragImage(offset) {
+        if (!gestureBusy && !fullScreen && !paused && currentImageView && currentImageView.visible) {
+            currentImageView.drag(offset);
+        }
     }
 
     function switchImage(next) {
@@ -352,8 +365,6 @@ Item {
         }
         mediaPlayer1.playbackRate = playbackRate;
         mediaPlayer2.playbackRate = playbackRate;
-        mediaOutput1.playbackRate = playbackRate;
-        mediaOutput2.playbackRate = playbackRate;
     }
 
     function exitFullScreen() {

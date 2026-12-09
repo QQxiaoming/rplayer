@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtMultimedia
+import "JsonArrays.js" as JsonArrays
 
 Item {
     implicitHeight : 1920
@@ -47,10 +48,7 @@ Item {
     }
 
     function jsonArrayValues(value) {
-        if (value === null || typeof value !== "object") {
-            return null;
-        }
-        return Object.values(value);
+        return JsonArrays.values(value);
     }
 
     Connections {
@@ -885,8 +883,10 @@ Item {
             property bool gestureCanceled: false
             property bool gestureActive: false
             property string axis: ""
+            property real sampleX: 0
             property real sampleY: 0
             property double sampleTime: 0
+            property real velocityX: 0
             property real velocityY: 0
             readonly property real touchSlop: Math.max(12, Math.min(chickThreshold, height * 0.02))
             
@@ -913,7 +913,9 @@ Item {
                 gestureActive = true;
                 isLongPress = false;
                 axis = "";
+                velocityX = 0;
                 velocityY = 0;
+                sampleX = touchPoints[0].x;
                 sampleY = touchPoints[0].y;
                 sampleTime = Date.now();
                 longPressTimer.start();
@@ -934,9 +936,15 @@ Item {
                 }
                 if (axis === "vertical" && !videoPlayer.fullScreen && !videoPlayer.paused) {
                     videoPlayer.dragVideo(dy);
+                } else if (axis === "horizontal" && !videoPlayer.fullScreen && !videoPlayer.paused) {
+                    videoPlayer.dragImage(dx);
+                }
+                if (axis !== "") {
                     var now = Date.now();
                     if (now - sampleTime >= 30) {
+                        velocityX = (point.x - sampleX) / (now - sampleTime);
                         velocityY = (point.y - sampleY) / (now - sampleTime);
+                        sampleX = point.x;
                         sampleY = point.y;
                         sampleTime = now;
                     }
@@ -971,11 +979,26 @@ Item {
                                 } else {
                                     videoPlayer.cancelDrag();
                                 }
-                            } else if (axis === "horizontal" && Math.abs(dx) > slideThreshold) {
-                                videoPlayer.switchImage(dx < 0);
+                            } else if (axis === "horizontal") {
+                                var horizontalElapsed = Date.now() - sampleTime;
+                                var horizontalVelocity = horizontalElapsed < 100 ? velocityX : 0;
+                                if (horizontalElapsed > 0 && horizontalElapsed < 100
+                                        && touchPoint.x !== sampleX) {
+                                    horizontalVelocity = (touchPoint.x - sampleX) / horizontalElapsed;
+                                }
+                                var horizontalFlick = Math.abs(dx) > touchSlop * 2
+                                    && Math.abs(horizontalVelocity) > 0.8 && dx * horizontalVelocity > 0;
+                                if (Math.abs(dx) >= Math.min(slideThreshold, width * 0.15) || horizontalFlick) {
+                                    videoPlayer.switchImage(dx < 0);
+                                } else {
+                                    videoPlayer.cancelDrag();
+                                }
                             }
                         }
                     }
+                }
+                if (gestureCanceled || isLongPress) {
+                    videoPlayer.cancelDrag();
                 }
                 gestureCanceled = false;
                 gestureActive = false;

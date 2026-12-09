@@ -39,6 +39,7 @@ qt_add_qml_module(${CMAKE_PROJECT_NAME}
         lib/QFontIcon/qfonticon.cpp 
         lib/QFontIcon/qfonticon.h
     RESOURCES 
+        src/qml/JsonArrays.js
         res/fontawesome-webfont-v6.6.0-brands-400.ttf 
         res/fontawesome-webfont-v6.6.0-solid-900.ttf
         res/drawer_bg.png

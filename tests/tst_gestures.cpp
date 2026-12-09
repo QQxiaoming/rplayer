@@ -18,12 +18,15 @@ private:
     QObject *player = nullptr;
     QPointingDevice *touchDevice = nullptr;
 
-    void loadMedia(int count) {
+    void loadMedia(int count, int imageCount = 1) {
         QVariantList items;
-        const QString path = QUrl::fromLocalFile(directory.filePath("image.png")).toString();
+        QStringList paths;
+        for (int i = 0; i < imageCount; ++i) {
+            paths.append(QUrl::fromLocalFile(directory.filePath(QString("image%1.png").arg(i))).toString());
+        }
         for (int i = 0; i < count; ++i) {
             items.append(QVariantMap{
-                {"type", "image"}, {"path", QStringList{path}},
+                {"type", "image"}, {"path", paths},
                 {"title", QString::number(i)}, {"info", "test"}
             });
         }
@@ -47,8 +50,10 @@ private slots:
     void initTestCase() {
         QVERIFY(directory.isValid());
         QImage image(20, 20, QImage::Format_RGB32);
-        image.fill(Qt::red);
-        QVERIFY(image.save(directory.filePath("image.png")));
+        for (int i = 0; i < 3; ++i) {
+            image.fill(i == 0 ? Qt::red : i == 1 ? Qt::blue : Qt::green);
+            QVERIFY(image.save(directory.filePath(QString("image%1.png").arg(i))));
+        }
         view.rootContext()->setContextProperty("rPlayerDataReader", &reader);
         view.rootContext()->setContextProperty("fontIcon", static_cast<QObject *>(nullptr));
         view.setResizeMode(QQuickView::SizeRootObjectToView);
@@ -177,6 +182,137 @@ private slots:
         QTRY_VERIFY(player->property("paused").toBool());
         QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, point);
         QTRY_VERIFY(!player->property("paused").toBool());
+    }
+
+    void imageDragFollowsAndSwitchesBothWays() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        QObject *current = gallery->findChild<QObject *>("currentImage");
+        QObject *next = gallery->findChild<QObject *>("nextImage");
+        QVERIFY(current);
+        QVERIFY(next);
+        QCOMPARE(gallery->property("index").toInt(), 0);
+
+        const QPoint start(500, 600);
+        const QPoint left(300, 600);
+        drag(start, left);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), -200.0, 1000);
+        QCOMPARE(current->property("x").toReal(), -200.0);
+        QCOMPARE(next->property("x").toReal(), 880.0);
+        QCOMPARE(next->property("source").toUrl(),
+                 QUrl::fromLocalFile(directory.filePath("image1.png")));
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, left);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("index").toInt(), 1, 1000);
+        QCOMPARE(gallery->property("dragOffset").toReal(), 0.0);
+
+        const QPoint right(700, 600);
+        drag(start, right);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), 200.0, 1000);
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, right);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("index").toInt(), 0, 1000);
+        QCOMPARE(gallery->property("dragOffset").toReal(), 0.0);
+    }
+
+    void imageShortDragReboundsAndSingleImageStaysStill() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        const QPoint start(500, 600);
+        const QPoint end(445, 600);
+        drag(start, end);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), -55.0, 1000);
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, end);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), 0.0, 1000);
+        QCOMPARE(gallery->property("index").toInt(), 0);
+
+        loadMedia(1);
+        gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        drag(start, QPoint(300, 600));
+        QCOMPARE(gallery->property("dragOffset").toReal(), 0.0);
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, QPoint(300, 600));
+        QCOMPARE(gallery->property("index").toInt(), 0);
+    }
+
+    void touchImageDragSwitchesAndWraps() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        const QPoint start(500, 600);
+        const QPoint right(700, 600);
+        QTest::touchEvent(&view, touchDevice).press(0, start, &view);
+        QTest::qWait(50);
+        QTest::touchEvent(&view, touchDevice).move(0, right, &view);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), 200.0, 1000);
+        QTest::touchEvent(&view, touchDevice).release(0, right, &view);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("index").toInt(), 2, 1000);
+    }
+
+    void fastImageFlickChangesImage() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        const QPoint start(500, 600);
+        const QPoint end(420, 600);
+        QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::qWait(35);
+        QTest::mouseMove(&view, end);
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, end);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("index").toInt(), 1, 1000);
+    }
+
+    void secondTouchCancelsImageDrag() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        const QPoint start(500, 600);
+        const QPoint end(300, 600);
+        const QPoint second(600, 800);
+        QTest::touchEvent(&view, touchDevice).press(0, start, &view);
+        QTest::touchEvent(&view, touchDevice).move(0, end, &view);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), -200.0, 1000);
+        QTest::touchEvent(&view, touchDevice).stationary(0).press(1, second, &view);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), 0.0, 1000);
+        QTest::touchEvent(&view, touchDevice).release(0, end, &view).release(1, second, &view);
+        QCOMPARE(gallery->property("index").toInt(), 0);
+    }
+
+    void slideshowWaitsForDragAndResumesAfterRebound() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        QVERIFY(player->setProperty("playbackRate", 4.0));
+        const QPoint start(500, 600);
+        const QPoint end(445, 600);
+        drag(start, end);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), -55.0, 1000);
+        QTest::qWait(900);
+        QCOMPARE(gallery->property("index").toInt(), 0);
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, end);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("dragOffset").toReal(), 0.0, 1000);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("index").toInt(), 1, 2500);
+        QVERIFY(player->setProperty("playbackRate", 1.0));
+    }
+
+    void imageProgressIndicatorSelectsImage() {
+        loadMedia(1, 3);
+        QObject *gallery = player->property("currentImageView").value<QObject *>();
+        QVERIFY(gallery);
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, QPoint(500, 1880));
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("index").toInt(), 1, 1000);
+    }
+
+    void userListsExcludeQtLengthProperty() {
+        const QVariantMap user{{"name", "test"}, {"like", QStringList{"one"}}};
+        const QVariantMap data{{"list", QVariantList{user}}};
+        QVERIFY(QMetaObject::invokeMethod(view.rootObject(), "applyUserJson",
+                                         Q_ARG(QVariant, QStringLiteral("file:///user.json")),
+                                         Q_ARG(QVariant, data),
+                                         Q_ARG(QVariant, QString())));
+        const QVariantList users = view.rootObject()->property("userData").toList();
+        QCOMPARE(users.size(), 1);
+        QCOMPARE(users.first().toMap().value("like").toList(), QVariantList{QStringLiteral("one")});
     }
 };
 

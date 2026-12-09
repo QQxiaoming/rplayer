@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import "JsonArrays.js" as JsonArrays
 
 Item {
     implicitHeight: 1920
@@ -228,10 +229,7 @@ Item {
     }
 
     function jsonArrayValues(value) {
-        if (value === null || typeof value !== "object") {
-            return [];
-        }
-        return Object.values(value);
+        return JsonArrays.values(value) || [];
     }
 
     function setInfo(info) {

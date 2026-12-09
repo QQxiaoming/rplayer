@@ -46,6 +46,13 @@ Item {
         rPlayerDataReader.loadJsonUrl(url, requestId, jsonPath || "");
     }
 
+    function jsonArrayValues(value) {
+        if (value === null || typeof value !== "object") {
+            return null;
+        }
+        return Object.values(value);
+    }
+
     Connections {
         target: rPlayerDataReader
 
@@ -100,15 +107,17 @@ Item {
     }
 
     function applyMediaJson(url, jsonData, error) {
-        if (error || !jsonData || !Array.isArray(jsonData.list)) {
+        var sourceItems = jsonData ? jsonArrayValues(jsonData.list) : null;
+        if (error || !sourceItems) {
             showNotification("媒体数据加载失败", error || "JSON缺少有效的list数组", "#ef4444");
             return;
         }
 
-        var items = jsonData.list.filter(function(item) {
+        var items = sourceItems.filter(function(item) {
+            var paths = item ? jsonArrayValues(item.path) : null;
             return item && typeof item === "object"
                 && (typeof item.path === "string"
-                    || (Array.isArray(item.path) && item.path.length > 0));
+                    || (paths && paths.length > 0));
         });
         if (!items.length) {
             showNotification("媒体数据为空", "未找到可播放的媒体内容", "#f59e0b");
@@ -116,6 +125,9 @@ Item {
         }
 
         for (var item of items) {
+            if (typeof item.path !== "string") {
+                item.path = jsonArrayValues(item.path);
+            }
             if (typeof item.title !== "string") {
                 item.title = "";
             }
@@ -166,12 +178,13 @@ Item {
     }
 
     function applyUserJson(url, jsonData, error) {
-        if (error || !jsonData || !Array.isArray(jsonData.list)) {
+        var sourceUsers = jsonData ? jsonArrayValues(jsonData.list) : null;
+        if (error || !sourceUsers) {
             showNotification("用户数据加载失败", error || "JSON缺少有效的list数组", "#ef4444");
             return;
         }
 
-        var users = jsonData.list.filter(function(user) {
+        var users = sourceUsers.filter(function(user) {
             return user && typeof user === "object" && typeof user.name === "string";
         });
         if (!users.length) {
@@ -193,11 +206,14 @@ Item {
         if (userData.length && mediaData.length) {
             var user = userData[0];
             var mediaPath = mediaData[currentIndex].path;
-            var primaryPath = Array.isArray(mediaPath) ? mediaPath[0] : mediaPath;
-            likeIcon.holdHovered = Array.isArray(user.like) && user.like.indexOf(primaryPath) !== -1;
-            bookMarkIcon.holdHovered = Array.isArray(user.bookMark)
-                && user.bookMark.indexOf(primaryPath) !== -1;
-            starIcon.holdHovered = Array.isArray(user.star) && user.star.indexOf(primaryPath) !== -1;
+            var mediaPaths = jsonArrayValues(mediaPath);
+            var primaryPath = mediaPaths ? mediaPaths[0] : mediaPath;
+            var likedPaths = jsonArrayValues(user.like) || [];
+            var bookmarkedPaths = jsonArrayValues(user.bookMark) || [];
+            var starredPaths = jsonArrayValues(user.star) || [];
+            likeIcon.holdHovered = likedPaths.indexOf(primaryPath) !== -1;
+            bookMarkIcon.holdHovered = bookmarkedPaths.indexOf(primaryPath) !== -1;
+            starIcon.holdHovered = starredPaths.indexOf(primaryPath) !== -1;
         }
         likeIcon.refresh();
         bookMarkIcon.refresh();
@@ -209,11 +225,12 @@ Item {
     }
 
     function applyUserInfoJson(jsonData, error) {
-        if (error || !jsonData || !Array.isArray(jsonData.list) || !jsonData.list.length) {
+        var users = jsonData ? jsonArrayValues(jsonData.list) : null;
+        if (error || !users || !users.length) {
             showNotification("无法加载用户信息", error || "用户信息文件为空或格式无效", "#ef4444");
             return;
         }
-        var user = jsonData.list.find(function(item) {
+        var user = users.find(function(item) {
             return item && typeof item === "object";
         });
         if (!user) {
@@ -276,7 +293,8 @@ Item {
                 userData[0][item] = [];
             }
             var path = mediaData[currentIndex].path;
-            var keyPath = Array.isArray(path) ? path[0] : path;
+            var paths = jsonArrayValues(path);
+            var keyPath = paths ? paths[0] : path;
             if (userData[0][item].indexOf(keyPath) === -1) {
                 userData[0][item].push(keyPath);
             }
@@ -285,7 +303,8 @@ Item {
                 return;
             }
             var currentPath = mediaData[currentIndex].path;
-            var currentKeyPath = Array.isArray(currentPath) ? currentPath[0] : currentPath;
+            var currentPaths = jsonArrayValues(currentPath);
+            var currentKeyPath = currentPaths ? currentPaths[0] : currentPath;
             var index = userData[0][item].indexOf(currentKeyPath);
             if (index !== -1) {
                 userData[0][item].splice(index, 1);

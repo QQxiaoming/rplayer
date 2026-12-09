@@ -4,8 +4,14 @@ import argparse
 import random
 	
 def generate(data_dir, output, title="", info="", icon_path="", bgm="", like=-1, star=-1, bookMark=-1):
-    files = os.listdir(data_dir)
-    files = [f for f in files if f.endswith('.jpg') or f.endswith('.png')]
+    files = sorted(
+        f for f in os.listdir(data_dir)
+        if f.lower().endswith(('.jpg', '.png'))
+    )
+    if not files:
+        with open(output, 'w', encoding='utf-8') as f:
+            json.dump({'list': []}, f, ensure_ascii=False, indent=4)
+        return
 
     data = {}
     data['list'] = []

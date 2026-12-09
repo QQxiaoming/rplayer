@@ -227,15 +227,23 @@ Item {
         }
     }
 
+    function jsonArrayValues(value) {
+        if (value === null || typeof value !== "object") {
+            return [];
+        }
+        return Object.values(value);
+    }
+
     function setInfo(info) {
-        userImage.sourceList = Array.isArray(info.image)
-            ? info.image
-            : (typeof info.image === "string" ? [info.image] : []);
+        userImage.sourceList = typeof info.image === "string"
+            ? [info.image]
+            : jsonArrayValues(info.image);
         userName.text = typeof info.name === "string" ? info.name : "";
         userInfo.text = typeof info.info === "string" ? info.info : "";
         
-        if (Array.isArray(info.attr) && userAttr) {
-            userAttr.list = info.attr;
+        var attributes = jsonArrayValues(info.attr);
+        if (attributes.length && userAttr) {
+            userAttr.list = attributes;
         }
         
         if (userImage.sourceList.length > 0) {

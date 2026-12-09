@@ -15,7 +15,9 @@ Window {
     ToolBar {
         id: toolBar
         anchors.right: parent.right
-        font.pixelSize: 70
+        font.pixelSize: 70 * ((stackView.currentItem === userInfoDialog
+                               || stackView.currentItem === infoDialog
+                               || stackView.currentItem === commentDialog) ? root.width / 1080 : 1)
         anchors.left: parent.left
         contentHeight: toolButton.implicitHeight
         z: 1
@@ -47,6 +49,8 @@ Window {
             width: 440
             height: 70
             visible: stackView.currentItem !== userInfoDialog
+                     && stackView.currentItem !== infoDialog
+                     && stackView.currentItem !== commentDialog
             anchors.top: toolButton.top
             anchors.topMargin: 10
             anchors.horizontalCenter: parent.horizontalCenter
@@ -90,6 +94,8 @@ Window {
         ToolButton {
             id: toolButton2
             visible: stackView.currentItem !== userInfoDialog
+                     && stackView.currentItem !== infoDialog
+                     && stackView.currentItem !== commentDialog
             anchors.right: parent.right
             contentItem: Text {
                 id: toolButtonText2

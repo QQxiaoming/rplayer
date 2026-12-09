@@ -1,80 +1,142 @@
 import QtQuick
 import QtQuick.Controls
+import "JsonArrays.js" as JsonArrays
 
 Item {
-    implicitHeight : 1920
-    implicitWidth : 1080
+    id: root
+    implicitHeight: 1920
+    implicitWidth: 1080
     property string currUserName: ""
+    readonly property real unit: width / 1080
 
     signal accepted(var commentList)
 
     Rectangle {
-        id: rectangle
         anchors.fill: parent
-        color: "black"
+        color: "#0d1018"
+    }
 
-        ScrollView {
+    Item {
+        id: header
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 240 * root.unit
+
+        Text {
             anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
+            anchors.leftMargin: 56 * root.unit
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 0
-            anchors.rightMargin: 0
-            anchors.topMargin: 100
-            anchors.bottomMargin: 120
+            anchors.bottomMargin: 32 * root.unit
+            text: qsTr("评论")
+            color: "#f6f7fb"
+            font.pixelSize: 64 * root.unit
+            font.bold: true
+        }
 
-            ListView {
-                id : inputList
-                width: rectangle.parent.width
-                model: ListModel {
-                    id : inputModel
-                }
-                spacing: 10
-                delegate: CommentItem {
-                    width: rectangle.parent.width
-                    inputIcon: icon
-                    inputName: name
-                    inputContent: content
-                }
+        Button {
+            id: saveButton
+            objectName: "commentSave"
+            anchors.right: parent.right
+            anchors.rightMargin: 56 * root.unit
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 30 * root.unit
+            width: 150 * root.unit
+            height: 72 * root.unit
+            onClicked: root.saveComments()
+            contentItem: Text {
+                text: qsTr("保存")
+                color: "#21131b"
+                font.pixelSize: 32 * root.unit
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: Rectangle {
+                radius: height / 2
+                color: parent.pressed ? "#d25d8e" : "#ec75a7"
             }
         }
 
-        Icon {
-            id: button
-            radius: 80
-            anchors.top: parent.top
-            anchors.topMargin: 100
-            anchors.right: parent.right
-            anchors.rightMargin: 50
-            visible: true
-            z: 1
-            enableHover: true
-            hoveredColor: "#1abc9c"
-            codePoint: "0xf044"
-            onClicked: {
-                if(inputModel.count) {
-                    var list = [];
-                    for(var i = 0; i < inputModel.count; i++) {
-                        if(inputList.itemAtIndex(i).itemName === "") {
-                            if(inputList.itemAtIndex(i).itemContent === "") {
-                                continue;
-                            } else {
-                                if(rectangle.parent.currUserName !== "") {
-                                    inputList.itemAtIndex(i).itemName = rectangle.parent.currUserName;
-                                } else {
-                                    inputList.itemAtIndex(i).itemName = "匿名";
-                                }
-                            }
-                        }
-                        var comment = {};
-                        comment["name"] = inputList.itemAtIndex(i).itemName;
-                        comment["icon"] = inputList.itemAtIndex(i).itemIcon;
-                        comment["content"] = inputList.itemAtIndex(i).itemContent;
-                        list.push(comment);
-                    }
-                    rectangle.parent.accepted(list);
-                }
+        Button {
+            objectName: "commentCompose"
+            anchors.right: saveButton.left
+            anchors.rightMargin: 20 * root.unit
+            anchors.bottom: saveButton.bottom
+            width: 180 * root.unit
+            height: saveButton.height
+            onClicked: inputList.positionViewAtEnd()
+            contentItem: Text {
+                text: qsTr("写评论")
+                color: "#f3a5c5"
+                font.pixelSize: 32 * root.unit
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
             }
+            background: Rectangle {
+                radius: height / 2
+                color: parent.pressed ? "#553548" : "#332633"
+            }
+        }
+    }
+
+    ListView {
+        id: inputList
+        objectName: "commentList"
+        anchors.top: header.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 56 * root.unit
+        anchors.rightMargin: 56 * root.unit
+        clip: true
+        spacing: 24 * root.unit
+        boundsBehavior: Flickable.StopAtBounds
+        model: ListModel { id: inputModel }
+        ScrollBar.vertical: ScrollBar {}
+
+        header: Column {
+            width: inputList.width
+            spacing: 16 * root.unit
+
+            Rectangle {
+                width: 72 * root.unit
+                height: 6 * root.unit
+                radius: height / 2
+                color: "#ec75a7"
+            }
+
+            Text {
+                width: parent.width
+                text: inputModel.count > 1
+                      ? qsTr("共 %1 条评论，可直接编辑").arg(inputModel.count - 1)
+                      : qsTr("还没有评论，来留下第一条吧")
+                color: "#8993a5"
+                font.pixelSize: 32 * root.unit
+                wrapMode: Text.Wrap
+            }
+
+            Item { width: 1; height: 6 * root.unit }
+        }
+
+        delegate: CommentItem {
+            objectName: "commentDelegate"
+            required property int index
+            required property string name
+            required property string icon
+            required property string content
+            width: inputList.width
+            draft: index === inputModel.count - 1
+            inputIcon: icon
+            inputName: name
+            inputContent: content
+            onNameChangedByUser: function(value) { inputModel.setProperty(index, "name", value); }
+            onContentChangedByUser: function(value) { inputModel.setProperty(index, "content", value); }
+        }
+
+        footer: Item {
+            width: inputList.width
+            height: 56 * root.unit
         }
     }
 
@@ -88,11 +150,32 @@ Item {
 
     function setComment(list) {
         cleanComments();
-        if(typeof list === "object") {
-            for(var i = 0; i < list.length; i++) {
-                inputModel.append(list[i]);
+        var comments = JsonArrays.values(list) || [];
+        for (var i = 0; i < comments.length; ++i) {
+            var comment = comments[i];
+            if (comment && typeof comment === "object") {
+                addComment(typeof comment.name === "string" ? comment.name : "",
+                           typeof comment.icon === "string" ? comment.icon : "",
+                           typeof comment.content === "string" ? comment.content : "");
             }
         }
         addComment("", "", "");
+        inputList.cancelFlick();
+        inputList.positionViewAtBeginning();
+    }
+
+    function saveComments() {
+        var list = [];
+        for (var i = 0; i < inputModel.count; ++i) {
+            var item = inputModel.get(i);
+            if (item.name === "" && item.content === "")
+                continue;
+            list.push({
+                "name": item.name || root.currUserName || qsTr("匿名"),
+                "icon": item.icon,
+                "content": item.content
+            });
+        }
+        root.accepted(list);
     }
 }

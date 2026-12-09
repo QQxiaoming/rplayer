@@ -1,10 +1,12 @@
 #include <QImage>
+#include <QJSValue>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <QSignalSpy>
 
 #include "rplayerdatareader.h"
 
@@ -386,6 +388,137 @@ private slots:
         QVERIFY(!bioButton->isVisible());
         QVERIFY(!attrButton->isVisible());
         QVERIFY(!chart->isVisible());
+        view.show();
+    }
+
+    void commentsSaveEditsAcrossVirtualizedList() {
+        view.hide();
+        QQuickView comments;
+        comments.setResizeMode(QQuickView::SizeRootObjectToView);
+        comments.resize(1080, 1920);
+        comments.setSource(QUrl::fromLocalFile(QStringLiteral(RPLAYER_QML_DIR "/CommentView.qml")));
+        QCOMPARE(comments.status(), QQuickView::Ready);
+        comments.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&comments));
+        comments.requestActivate();
+        QTRY_VERIFY(comments.isActive());
+
+        QObject *root = comments.rootObject();
+        root->setProperty("currUserName", "Current user");
+        QVariantList entries;
+        for (int i = 0; i < 40; ++i) {
+            entries.append(QVariantMap{{"name", QString("User %1").arg(i)},
+                                       {"icon", i == 0 ? QUrl::fromLocalFile(directory.filePath("image0.png")).toString()
+                                                       : QString()},
+                                       {"content", QString("Comment %1").arg(i)}});
+        }
+        QVERIFY(QMetaObject::invokeMethod(root, "setComment", Q_ARG(QVariant, entries)));
+        QObject *list = root->findChild<QObject *>("commentList");
+        auto *save = root->findChild<QQuickItem *>("commentSave");
+        auto *compose = root->findChild<QQuickItem *>("commentCompose");
+        QVERIFY(list && save && compose);
+        QTRY_COMPARE(list->property("count").toInt(), 41);
+        auto itemAtIndex = [list](int index) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item),
+                                      Q_ARG(int, index));
+            return item;
+        };
+        QQuickItem *first = nullptr;
+        QTRY_VERIFY((first = itemAtIndex(0)));
+        QCOMPARE(first->property("index").toInt(), 0);
+        auto *firstContent = first->findChild<QQuickItem *>("commentContent");
+        QVERIFY(firstContent);
+        firstContent->forceActiveFocus();
+        QTest::keyClick(&comments, Qt::Key_A, Qt::ControlModifier);
+        for (char key : QByteArray("Edited first comment"))
+            QTest::keyClick(&comments, key);
+        QCOMPARE(first->property("itemContent").toString(), QStringLiteral("Edited first comment"));
+
+        QTest::mouseClick(&comments, Qt::LeftButton, Qt::NoModifier,
+                          compose->mapToScene(QPointF(compose->width() / 2, compose->height() / 2)).toPoint());
+        QQuickItem *draft = nullptr;
+        QTRY_VERIFY((draft = itemAtIndex(40)));
+        QVERIFY(draft->property("draft").toBool());
+        QVERIFY(draft->setProperty("itemContent", "New comment"));
+
+        QSignalSpy saved(root, SIGNAL(accepted(QVariant)));
+        QVERIFY(saved.isValid());
+        QTest::mouseClick(&comments, Qt::LeftButton, Qt::NoModifier,
+                          save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
+        QCOMPARE(saved.size(), 1);
+        QVariant result = saved.takeFirst().at(0);
+        if (result.metaType() == QMetaType::fromType<QJSValue>())
+            result = result.value<QJSValue>().toVariant();
+        const QVariantList output = result.toList();
+        QCOMPARE(output.size(), 41);
+        QCOMPARE(output.first().toMap().value("content").toString(), QStringLiteral("Edited first comment"));
+        QCOMPARE(output.first().toMap().value("icon").toString(),
+                 QUrl::fromLocalFile(directory.filePath("image0.png")).toString());
+        QCOMPARE(output.at(20).toMap().value("content").toString(), QStringLiteral("Comment 20"));
+        QCOMPARE(output.last().toMap().value("name").toString(), QStringLiteral("Current user"));
+        QCOMPARE(output.last().toMap().value("content").toString(), QStringLiteral("New comment"));
+
+        QVERIFY(QMetaObject::invokeMethod(root, "setComment", Q_ARG(QVariant, QVariantList())));
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QTest::mouseClick(&comments, Qt::LeftButton, Qt::NoModifier,
+                          save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
+        QCOMPARE(saved.size(), 1);
+        result = saved.takeFirst().at(0);
+        if (result.metaType() == QMetaType::fromType<QJSValue>())
+            result = result.value<QJSValue>().toVariant();
+        QVERIFY(result.toList().isEmpty());
+
+        root->setProperty("currUserName", "");
+        QQuickItem *emptyDraft = nullptr;
+        QTRY_VERIFY((emptyDraft = itemAtIndex(0)));
+        QVERIFY(emptyDraft->setProperty("itemContent", "Anonymous comment"));
+        QTest::mouseClick(&comments, Qt::LeftButton, Qt::NoModifier,
+                          save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
+        QCOMPARE(saved.size(), 1);
+        result = saved.takeFirst().at(0);
+        if (result.metaType() == QMetaType::fromType<QJSValue>())
+            result = result.value<QJSValue>().toVariant();
+        QCOMPARE(result.toList().first().toMap().value("name").toString(), QStringLiteral("匿名"));
+        view.show();
+    }
+
+    void detailsSaveAndReset() {
+        view.hide();
+        QQuickView details;
+        details.setResizeMode(QQuickView::SizeRootObjectToView);
+        details.resize(1080, 1920);
+        details.setSource(QUrl::fromLocalFile(QStringLiteral(RPLAYER_QML_DIR "/InfoView.qml")));
+        QCOMPARE(details.status(), QQuickView::Ready);
+        details.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&details));
+        details.requestActivate();
+        QTRY_VERIFY(details.isActive());
+
+        QObject *root = details.rootObject();
+        QVERIFY(QMetaObject::invokeMethod(root, "setInfo",
+                                         Q_ARG(QVariant, QStringLiteral("Title")),
+                                         Q_ARG(QVariant, QStringLiteral("Description"))));
+        QObject *title = root->findChild<QObject *>("infoTitle");
+        QObject *description = root->findChild<QObject *>("infoDescription");
+        auto *save = root->findChild<QQuickItem *>("infoSave");
+        QVERIFY(title && description && save);
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Title"));
+        QCOMPARE(description->property("text").toString(), QStringLiteral("Description"));
+        QVERIFY(title->setProperty("text", "Changed title"));
+        QVERIFY(description->setProperty("text", "First line\nSecond line"));
+        QSignalSpy saved(root, SIGNAL(accepted(QVariant,QVariant)));
+        QVERIFY(saved.isValid());
+        QTest::mouseClick(&details, Qt::LeftButton, Qt::NoModifier,
+                          save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
+        QCOMPARE(saved.size(), 1);
+        QCOMPARE(saved.first().at(0).toString(), QStringLiteral("Changed title"));
+        QCOMPARE(saved.first().at(1).toString(), QStringLiteral("First line\nSecond line"));
+        QVERIFY(QMetaObject::invokeMethod(root, "setInfo",
+                                         Q_ARG(QVariant, QString()),
+                                         Q_ARG(QVariant, QString())));
+        QVERIFY(title->property("text").toString().isEmpty());
+        QVERIFY(description->property("text").toString().isEmpty());
         view.show();
     }
 };

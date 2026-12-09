@@ -62,6 +62,9 @@ if(BUILD_TESTING)
         )
         target_include_directories(tst_rplayerdatareader PRIVATE src)
         target_link_libraries(tst_rplayerdatareader PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+        if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+            target_link_libraries(tst_rplayerdatareader PRIVATE Qt6::Gui)
+        endif()
         add_test(NAME rplayerdatareader COMMAND tst_rplayerdatareader)
 
         qt_add_executable(tst_gestures

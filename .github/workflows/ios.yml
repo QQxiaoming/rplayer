@@ -31,7 +31,7 @@ jobs:
           host: mac
 
       - name: Build all
-        shell: bash -l {0}
+        shell: bash -l -eo pipefail {0}
         env:
           QT_HOST_PATH: /Users/runner/work/rplayer/Qt/6.8.0/macos
           QT_TARGET_PATH: /Users/runner/work/rplayer/Qt/6.8.0/ios
@@ -45,13 +45,27 @@ jobs:
             -DQT_HOST_PATH:PATH=${{env.QT_HOST_PATH}} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED="NO"
           cmake --build build/ --config Release -- CODE_SIGNING_ALLOWED=NO
+          for file in rplayer Info.plist; do
+            if [ ! -s "./build/Release-iphoneos/rplayer.app/$file" ]; then
+              echo "::error::Missing or empty app file: $file"
+              exit 1
+            fi
+          done
           cp -r ./build/Release-iphoneos/rplayer.app ./         
           cp ./tools/convert-ipa.sh ./convert-ipa.sh
           ./convert-ipa.sh 
           mv ./IPAFolder/rplayer.ipa ./
+          unzip -t rplayer.ipa
+          for file in rplayer Info.plist; do
+            if ! unzip -Z1 rplayer.ipa | grep -Fx "Payload/rplayer.app/$file"; then
+              echo "::error::Missing IPA file: $file"
+              exit 1
+            fi
+          done
 
       - name: Upload build asserts
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           path: |
             rplayer.ipa

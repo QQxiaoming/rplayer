@@ -192,6 +192,13 @@ Item {
             return;
         }
 
+        for (var user of users) {
+            for (var field of ["like", "bookMark", "star", "image"]) {
+                if (user[field] && typeof user[field] === "object") {
+                    user[field] = jsonArrayValues(user[field]);
+                }
+            }
+        }
         userData = users;
         userJsonUrl = url;
         currUserName = users[0].name;

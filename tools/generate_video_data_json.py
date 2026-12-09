@@ -4,8 +4,11 @@ import argparse
 import random
 
 def generate(data_dir, output, title="", info="", icon_path="", like=-1, star=-1, bookMark=-1):
-    files = os.listdir(data_dir)
-    files = [f for f in files if f.endswith('.mp4') or f.endswith('.mkv') or f.endswith('.avi') or f.endswith('.flv') or f.endswith('.mov') or f.endswith('.wmv')]
+    extensions = ('.mp4', '.mkv', '.avi', '.flv', '.mov', '.wmv')
+    files = sorted(
+        f for f in os.listdir(data_dir)
+        if f.lower().endswith(extensions)
+    )
 
     data = {}
     data['list'] = []
@@ -38,7 +41,7 @@ def generate(data_dir, output, title="", info="", icon_path="", like=-1, star=-1
             item['bookMark'] = random.randint(0, 1000)
         data['list'].append(item)
     
-    with open(output, 'w') as f:
+    with open(output, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
     
 if __name__ == "__main__":

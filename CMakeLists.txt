@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Multimedia Network)
 
 qt_standard_project_setup(REQUIRES 6.5)
+include(CTest)
 
 include_directories(src lib/QFontIcon)
 
@@ -50,6 +51,29 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 target_link_libraries(${CMAKE_PROJECT_NAME}
     PRIVATE Qt6::Quick Qt6::Multimedia Qt6::Network
 )
+
+if(BUILD_TESTING)
+    find_package(Qt6 6.5 COMPONENTS Test QUIET)
+    if(Qt6Test_FOUND)
+        qt_add_executable(tst_rplayerdatareader
+            tests/tst_rplayerdatareader.cpp
+            src/rplayerdatareader.h
+        )
+        target_include_directories(tst_rplayerdatareader PRIVATE src)
+        target_link_libraries(tst_rplayerdatareader PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+        add_test(NAME rplayerdatareader COMMAND tst_rplayerdatareader)
+    endif()
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME data_json_generators
+            COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+                    -s "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+                    -p "test_*.py"
+        )
+    endif()
+endif()
 
 ## Android
 if (CMAKE_SYSTEM_NAME STREQUAL "Android")

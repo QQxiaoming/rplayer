@@ -51,7 +51,7 @@ def generate(data_dir, output, title="", info="", icon_path="", bgm="", like=-1,
 
     data['list'].append(item)
     
-    with open(output, 'w') as f:
+    with open(output, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
     
 if __name__ == "__main__":

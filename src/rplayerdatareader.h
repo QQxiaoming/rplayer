@@ -2,17 +2,19 @@
 #define RPLAYERDATAREADER_H
 
 #include <QObject>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonArray>
 #include <QFile>
 #include <QFileInfo>
-#include <QUrl>
-#include <QNetworkRequest>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QEventLoop>
+#include <QNetworkRequest>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
+#include <QUrl>
 #include <QDebug>
 
 class RPlayerDataReader : public QObject {
@@ -20,215 +22,230 @@ class RPlayerDataReader : public QObject {
 public:
     explicit RPlayerDataReader(QObject *parent = nullptr) : QObject(parent) {}
 
-    Q_INVOKABLE QVariantMap readJsonUrl(const QString &filePath, const QString &jsonPath = "") {
-        QUrl url(filePath);
-        if(url.isLocalFile()) {
-            // from LocalFile
-            QFile file(url.toLocalFile());
-            QFileInfo fileInfo(file);
-            if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                qWarning() << "Failed to open file:" << filePath;
-                return QVariantMap();
-            }
-
-            QByteArray jsonData = file.readAll();
-            file.close();
-            if(jsonPath == ""){
-                jsonData.replace("{JSON_PATH}", fileInfo.absolutePath().toUtf8());
-            } else {
-                jsonData.replace("{JSON_PATH}", jsonPath.toUtf8());
-            }
-
-            QJsonDocument document = QJsonDocument::fromJson(jsonData);
-            if (document.isNull() || !document.isObject()) {
-                qWarning() << "Failed to parse Local JSON file:" << filePath;
-                return QVariantMap();
-            }
-
-            return document.object().toVariantMap();
-        } else if(url.isValid()) {
-            // from remote file
-            QNetworkAccessManager *manager = new QNetworkAccessManager(this);
-            QNetworkRequest request(url);
-            QNetworkReply *reply = manager->get(request);
-            QEventLoop loop;
-            connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-            loop.exec();
-
-            QByteArray jsonData = reply->readAll();
-            reply->deleteLater();
-
-            QJsonDocument document = QJsonDocument::fromJson(jsonData);
-            if (document.isNull() || !document.isObject()) {
-                qWarning() << "Failed to parse remote JSON file:" << filePath;
-                return QVariantMap();
-            }
-
-            return document.object().toVariantMap();
-        } else {
-            QByteArray jsonData = filePath.toUtf8();
-
-            QJsonDocument document = QJsonDocument::fromJson(jsonData);
-            if (document.isNull() || !document.isObject()) {
-                qWarning() << "Failed to parse JSON file:" << filePath;
-                return QVariantMap();
-            }
-            return document.object().toVariantMap();
+    Q_INVOKABLE void loadJsonUrl(const QString &filePath, const QString &requestId,
+                                 const QString &jsonPath = QString()) {
+        QJsonParseError parseError;
+        const QJsonDocument inlineDocument = QJsonDocument::fromJson(filePath.toUtf8(), &parseError);
+        if (parseError.error == QJsonParseError::NoError && inlineDocument.isObject()) {
+            emit jsonReadFinished(requestId, inlineDocument.object().toVariantMap(), QString());
+            return;
         }
-    }
 
-    Q_INVOKABLE void updateMediaJsonUrl(const QString &filePath, QVariantMap data) {
-        QJsonDocument updateDocument = QJsonDocument::fromVariant(data);
-        QJsonObject updateObject = updateDocument.object();
-
-        QUrl url(filePath);
-        if(url.isLocalFile()) {
+        const QUrl url(filePath);
+        if (url.isLocalFile()) {
             QFile file(url.toLocalFile());
-            QFileInfo fileInfo(file);
             if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                qWarning() << "Failed to open file:" << filePath;
+                emit jsonReadFinished(requestId, {}, file.errorString());
                 return;
             }
 
             QByteArray jsonData = file.readAll();
-            file.close();
+            const QString basePath = jsonPath.isEmpty()
+                ? QFileInfo(file).absolutePath()
+                : jsonPath;
+            jsonData.replace("{JSON_PATH}", basePath.toUtf8());
+            emitParsedJson(requestId, jsonData, filePath);
+            return;
+        }
 
-            QJsonDocument document = QJsonDocument::fromJson(jsonData);
-            if (document.isNull() || !document.isObject()) {
-                qWarning() << "Failed to parse Local JSON file:" << filePath;
-                return;
+        if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https")) {
+            emit jsonReadFinished(requestId, {}, QStringLiteral("Unsupported or invalid URL"));
+            return;
+        }
+
+        QNetworkRequest request(url);
+        QNetworkReply *reply = m_networkAccessManager.get(request);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, requestId, filePath]() {
+            if (reply->error() != QNetworkReply::NoError) {
+                emit jsonReadFinished(requestId, {}, reply->errorString());
+            } else {
+                emitParsedJson(requestId, reply->readAll(), filePath);
             }
-            QJsonObject obj = document.object();
-            QJsonArray list = obj["list"].toArray();
-            for(int i = 0; i < list.size(); i++) {
-                QJsonObject item = list[i].toObject();
-                if(item["path"].isString() && updateObject["path"].isString()) {
-                    QString target = item["path"].toString();
-                    if(target.replace("{JSON_PATH}", fileInfo.absolutePath().toUtf8()) == updateObject["path"].toString()) {
-                        if(updateObject["info"].toString() == "") {
-                            list.removeAt(i);
-                        } else {
-                            updateObject["path"] = QJsonValue(item["path"].toString());
-                            if(item["icon"].isString() && updateObject["icon"].isString()) {
-                                updateObject["icon"] = QJsonValue(item["icon"].toString());
-                            }
-                            list[i] = updateObject;
-                        }
-                        break;
-                    }
-                    if(target == updateObject["path"].toString()) {
-                        if(updateObject["info"].toString() == "") {
-                            list.removeAt(i);
-                        } else {
-                            if(item["icon"].isString() && updateObject["icon"].isString()) {
-                                updateObject["icon"] = QJsonValue(item["icon"].toString());
-                            }
-                            list[i] = updateObject;
-                        }
-                        break;
-                    }
-                } else if(item["path"].isArray() && updateObject["path"].isArray()) {
-                    QJsonArray target = item["path"].toArray();
-                    QJsonArray update = updateObject["path"].toArray();
-                    if(target.size() == update.size()) {
-                        bool isSame1 = true;
-                        for(int j = 0; j < target.size(); j++) {
-                            if(target[j].toString().replace("{JSON_PATH}", fileInfo.absolutePath().toUtf8()) != update[j].toString()) {
-                                isSame1 = false;
-                                break;
-                            }
-                        }
-                        if(isSame1) {
-                            if(updateObject["info"].toString() == "") {
-                                list.removeAt(i);
-                            } else {
-                                if(item["icon"].isString() && updateObject["icon"].isString()) {
-                                    updateObject["icon"] = QJsonValue(item["icon"].toString());
-                                }
-                                updateObject["path"] = QJsonValue(target);
-                                list[i] = updateObject;
-                            }
-                            break;
-                        }
-                        bool isSame2 = true;
-                        for(int j = 0; j < target.size(); j++) {
-                            if(target[j].toString() != update[j].toString()) {
-                                isSame2 = false;
-                                break;
-                            }
-                        }
-                        if(isSame2) {
-                            if(updateObject["info"].toString() == "") {
-                                list.removeAt(i);
-                            } else {
-                                if(item["icon"].isString() && updateObject["icon"].isString()) {
-                                    updateObject["icon"] = QJsonValue(item["icon"].toString());
-                                }
-                                list[i] = updateObject;
-                            }
-                            break;
-                        }
-                    }
-                }
+            reply->deleteLater();
+        });
+        QTimer::singleShot(30000, reply, [reply]() {
+            if (reply->isRunning()) {
+                reply->abort();
             }
-            obj["list"] = list;
-            QJsonDocument updateDocument(obj);
-            if(!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                qWarning() << "Failed to open file:" << filePath;
-                return;
-            }
-            file.write(updateDocument.toJson());
-            file.close();
-        } 
+        });
     }
 
-    Q_INVOKABLE void updateUserJsonUrl(const QString &filePath, QVariantMap data) {
-        QJsonDocument updateDocument = QJsonDocument::fromVariant(data);
-        QJsonObject updateObject = updateDocument.object();
+    Q_INVOKABLE bool updateMediaJsonUrl(const QString &filePath, const QVariantMap &data) {
+        const QUrl url(filePath);
+        if (!url.isLocalFile()) {
+            qWarning() << "Cannot update non-local media JSON:" << filePath;
+            return false;
+        }
 
-        QUrl url(filePath);
-        if(url.isLocalFile()) {
-            QFile file(url.toLocalFile());
-            QFileInfo fileInfo(file);
-            if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                qWarning() << "Failed to open file:" << filePath;
-                return;
+        QFile file(url.toLocalFile());
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            qWarning() << "Failed to open file:" << filePath << file.errorString();
+            return false;
+        }
+        const QByteArray jsonData = file.readAll();
+        file.close();
+
+        QJsonParseError parseError;
+        QJsonDocument document = QJsonDocument::fromJson(jsonData, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            qWarning() << "Failed to parse local JSON file:" << filePath << parseError.errorString();
+            return false;
+        }
+
+        QJsonObject root = document.object();
+        QJsonArray list = root.value("list").toArray();
+        QJsonObject updateObject = QJsonObject::fromVariantMap(data);
+        const QString basePath = QFileInfo(url.toLocalFile()).absolutePath();
+        bool found = false;
+        for (qsizetype i = 0; i < list.size(); ++i) {
+            const QJsonObject item = list[i].toObject();
+            if (!mediaPathsMatch(item.value("path"), updateObject.value("path"), basePath)) {
+                continue;
             }
 
-            QByteArray jsonData = file.readAll();
-            file.close();
-
-            QJsonDocument document = QJsonDocument::fromJson(jsonData);
-            if (document.isNull() || !document.isObject()) {
-                qWarning() << "Failed to parse Local JSON file:" << filePath;
-                return;
-            }
-            QJsonObject obj = document.object();
-            QJsonArray list = obj["list"].toArray();
-            for(int i = 0; i < list.size(); i++) {
-                QJsonObject item = list[i].toObject();
-                if(item["name"].isString() && updateObject["name"].isString()) {
-                    QString target = item["name"].toString();
-                    if(target == updateObject["name"].toString()) {
-                        list[i] = updateObject;
-                        break;
-                    }
+            found = true;
+            if (updateObject.value("info").toString().isEmpty()) {
+                list.removeAt(i);
+            } else {
+                if (item.value("icon").isString() && updateObject.value("icon").isString()) {
+                    updateObject["icon"] = item.value("icon");
                 }
+                updateObject["path"] = item.value("path");
+                list[i] = updateObject;
             }
-            obj["list"] = list;
-            QJsonDocument updateDocument(obj);
-            if(!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                qWarning() << "Failed to open file:" << filePath;
-                return;
+            break;
+        }
+
+        if (!found) {
+            qWarning() << "Media entry was not found in:" << filePath;
+            return false;
+        }
+
+        root["list"] = list;
+        return saveJsonFile(url.toLocalFile(), QJsonDocument(root).toJson());
+    }
+
+    Q_INVOKABLE bool updateUserJsonUrl(const QString &filePath, const QVariantMap &data) {
+        const QUrl url(filePath);
+        if (!url.isLocalFile()) {
+            qWarning() << "Cannot update non-local user JSON:" << filePath;
+            return false;
+        }
+
+        QFile file(url.toLocalFile());
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            qWarning() << "Failed to open file:" << filePath << file.errorString();
+            return false;
+        }
+        const QByteArray jsonData = file.readAll();
+        file.close();
+
+        QJsonParseError parseError;
+        QJsonDocument document = QJsonDocument::fromJson(jsonData, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            qWarning() << "Failed to parse local JSON file:" << filePath << parseError.errorString();
+            return false;
+        }
+
+        QJsonObject root = document.object();
+        QJsonArray list = root.value("list").toArray();
+        const QJsonObject updateObject = QJsonObject::fromVariantMap(data);
+        bool found = false;
+        for (qsizetype i = 0; i < list.size(); ++i) {
+            const QJsonObject item = list[i].toObject();
+            if (item.value("name").isString()
+                && item.value("name") == updateObject.value("name")) {
+                list[i] = updateObject;
+                found = true;
+                break;
             }
-            file.write(updateDocument.toJson());
-            file.close();
-        } 
+        }
+        if (!found) {
+            qWarning() << "User entry was not found in:" << filePath;
+            return false;
+        }
+
+        root["list"] = list;
+        return saveJsonFile(url.toLocalFile(), QJsonDocument(root).toJson());
     }
 
     Q_INVOKABLE QString getDocumentsPath() {
         return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     }
+
+signals:
+    void jsonReadFinished(const QString &requestId, const QVariantMap &data, const QString &error);
+
+private:
+    static QVariantMap parseJsonObject(const QByteArray &jsonData, const QString &source,
+                                       QString *error) {
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(jsonData, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            *error = QStringLiteral("Invalid JSON in %1: %2")
+                         .arg(source, parseError.errorString());
+            return {};
+        }
+        return document.object().toVariantMap();
+    }
+
+    void emitParsedJson(const QString &requestId, const QByteArray &jsonData,
+                        const QString &source) {
+        QString error;
+        const QVariantMap data = parseJsonObject(jsonData, source, &error);
+        if (!error.isEmpty()) {
+            qWarning() << error;
+        }
+        emit jsonReadFinished(requestId, data, error);
+    }
+
+    static QString expandJsonPath(QString path, const QString &basePath) {
+        path.replace("{JSON_PATH}", basePath);
+        return path;
+    }
+
+    static bool mediaPathsMatch(const QJsonValue &stored, const QJsonValue &updated,
+                                const QString &basePath) {
+        if (stored.isString() && updated.isString()) {
+            return expandJsonPath(stored.toString(), basePath) == updated.toString();
+        }
+        if (!stored.isArray() || !updated.isArray()) {
+            return false;
+        }
+
+        const QJsonArray storedPaths = stored.toArray();
+        const QJsonArray updatedPaths = updated.toArray();
+        if (storedPaths.size() != updatedPaths.size()) {
+            return false;
+        }
+        for (qsizetype i = 0; i < storedPaths.size(); ++i) {
+            if (!storedPaths[i].isString() || !updatedPaths[i].isString()
+                || expandJsonPath(storedPaths[i].toString(), basePath) != updatedPaths[i].toString()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static bool saveJsonFile(const QString &filePath, const QByteArray &jsonData) {
+        QSaveFile file(filePath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            qWarning() << "Failed to open file for writing:" << filePath << file.errorString();
+            return false;
+        }
+        if (file.write(jsonData) != jsonData.size()) {
+            qWarning() << "Failed to write JSON file:" << filePath << file.errorString();
+            file.cancelWriting();
+            return false;
+        }
+        if (!file.commit()) {
+            qWarning() << "Failed to commit JSON file:" << filePath << file.errorString();
+            return false;
+        }
+        return true;
+    }
+
+    QNetworkAccessManager m_networkAccessManager;
 };
 
 #endif // RPLAYERDATAREADER_H

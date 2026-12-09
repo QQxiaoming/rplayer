@@ -228,13 +228,14 @@ Item {
     }
 
     function setInfo(info) {
-        userImage.sourceList = info["image"];
-        userName.text = info["name"];
-        userInfo.text = info["info"];
+        userImage.sourceList = Array.isArray(info.image)
+            ? info.image
+            : (typeof info.image === "string" ? [info.image] : []);
+        userName.text = typeof info.name === "string" ? info.name : "";
+        userInfo.text = typeof info.info === "string" ? info.info : "";
         
-        // 安全地设置属性数据
-        if (info["attr"] && userAttr) {
-            userAttr.list = info["attr"];
+        if (Array.isArray(info.attr) && userAttr) {
+            userAttr.list = info.attr;
         }
         
         if (userImage.sourceList.length > 0) {

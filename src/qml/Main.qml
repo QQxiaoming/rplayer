@@ -137,7 +137,7 @@ Window {
         visible: false
         onAccepted: {
             stackView.pop();
-            videoView.readJsonUrl(inputView.inputText);
+            videoView.readMediaJsonUrl(inputView.inputText);
             var datetime = new Date();
             debugView.addlog(datetime.toLocaleString() + " - " + inputView.inputText);
         }
@@ -334,8 +334,14 @@ Window {
         fileMode: FileDialog.OpenFile
         nameFilters: ["视频文件 (*.mp4 *.mkv *.avi)"]
         onAccepted: {
-            var json = "{\"list\":[{\"path\":\"" + videoFileDialog.selectedFile + "\",\"title\":\"调试\",\"info\":\"调试\"}]}";
-            videoView.readJsonUrl(json);
+            var json = JSON.stringify({
+                list: [{
+                    path: videoFileDialog.selectedFile,
+                    title: "调试",
+                    info: "调试"
+                }]
+            });
+            videoView.readMediaJsonData(json);
             var datetime = new Date();
             debugView.addlog(datetime.toLocaleString() + " - " + videoFileDialog.selectedFile);
         }

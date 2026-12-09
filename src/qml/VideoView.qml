@@ -17,6 +17,9 @@ Item {
     property string currUserName: ""
     property var mediaData: []
     property var userData: []
+    property int jsonRequestSequence: 0
+    property var pendingJsonRequests: ({})
+    property var latestJsonRequest: ({})
 
     signal showInfoDialog(var title, var info)
     signal showUserInfoDialog(var info)
@@ -31,8 +34,47 @@ Item {
         notificationTimer.restart();
     }
 
+    function beginJsonRead(url, kind, jsonPath) {
+        var requestId = String(++jsonRequestSequence);
+        var pending = Object.assign({}, pendingJsonRequests);
+        pending[requestId] = {kind: kind, url: url};
+        pendingJsonRequests = pending;
+
+        var latest = Object.assign({}, latestJsonRequest);
+        latest[kind] = requestId;
+        latestJsonRequest = latest;
+        rPlayerDataReader.loadJsonUrl(url, requestId, jsonPath || "");
+    }
+
+    Connections {
+        target: rPlayerDataReader
+
+        function onJsonReadFinished(requestId, jsonData, error) {
+            var request = pendingJsonRequests[requestId];
+            if (!request) {
+                return;
+            }
+
+            var pending = Object.assign({}, pendingJsonRequests);
+            delete pending[requestId];
+            pendingJsonRequests = pending;
+
+            if (latestJsonRequest[request.kind] !== requestId) {
+                return;
+            }
+            if (request.kind === "media") {
+                applyMediaJson(request.url, jsonData, error);
+            } else if (request.kind === "user") {
+                applyUserJson(request.url, jsonData, error);
+            } else if (request.kind === "userInfo") {
+                applyUserInfoJson(jsonData, error);
+            }
+        }
+    }
+
     function readMediaJsonUrl(url) {
         if(url === "") {
+            latestJsonRequest = Object.assign({}, latestJsonRequest, {media: ""});
             mediaData = [];
             mediaJsonUrl = "";
             currentIndex = 0;
@@ -50,30 +92,64 @@ Item {
             showNotification("已清空媒体数据", "请加载新的媒体JSON文件", "#6b7280");
             return;
         }
-        var jsonData = rPlayerDataReader.readJsonUrl(url);
-        if (jsonData && jsonData.list) {
-            mediaData = Object.values(jsonData.list);
-            if(mediaData.length) {
-                updateFilteredTitle("");
-                updateFilteredInfo("");
-                mediaData.pop();
-                mediaData.sort(() => Math.random() - 0.5);
-                mediaJsonUrl = url;
-                currentIndex = 0;
-                refreshVideo(true);
-                var path = new URL(url).pathname;
-                currMediaJsonDirUrl = path.substring(0, path.lastIndexOf("/"));
-                showNotification("媒体数据加载成功", "已加载 " + mediaData.length + " 个媒体文件", "#34d399");
-            } else {
-                showNotification("媒体数据为空", "未找到可播放的媒体内容", "#f59e0b");
-            }
-        } else {
-            showNotification("媒体数据加载失败", "无法解析媒体JSON文件", "#ef4444");
+        beginJsonRead(url, "media", "");
+    }
+
+    function readMediaJsonData(jsonText) {
+        beginJsonRead(jsonText, "media", "");
+    }
+
+    function applyMediaJson(url, jsonData, error) {
+        if (error || !jsonData || !Array.isArray(jsonData.list)) {
+            showNotification("媒体数据加载失败", error || "JSON缺少有效的list数组", "#ef4444");
+            return;
         }
+
+        var items = jsonData.list.filter(function(item) {
+            return item && typeof item === "object"
+                && (typeof item.path === "string"
+                    || (Array.isArray(item.path) && item.path.length > 0));
+        });
+        if (!items.length) {
+            showNotification("媒体数据为空", "未找到可播放的媒体内容", "#f59e0b");
+            return;
+        }
+
+        for (var item of items) {
+            if (typeof item.title !== "string") {
+                item.title = "";
+            }
+            if (typeof item.info !== "string") {
+                item.info = "";
+            }
+        }
+        for (var i = items.length - 1; i > 0; --i) {
+            var swapIndex = Math.floor(Math.random() * (i + 1));
+            var item = items[i];
+            items[i] = items[swapIndex];
+            items[swapIndex] = item;
+        }
+
+        updateFilteredTitle("");
+        updateFilteredInfo("");
+        mediaData = items;
+        mediaJsonUrl = url;
+        currentIndex = 0;
+        currMediaJsonDirUrl = "";
+        if (url) {
+            var parsedUrl = new URL(url);
+            if (parsedUrl.protocol === "file:") {
+                var path = parsedUrl.pathname;
+                currMediaJsonDirUrl = path.substring(0, path.lastIndexOf("/"));
+            }
+        }
+        refreshVideo(true);
+        showNotification("媒体数据加载成功", "已加载 " + mediaData.length + " 个媒体文件", "#34d399");
     }
 
     function readUserJsonUrl(url) {
         if(url === "") {
+            latestJsonRequest = Object.assign({}, latestJsonRequest, {user: ""});
             userData = [];
             userJsonUrl = "";
             currUserName = "";
@@ -86,149 +162,165 @@ Item {
             starIcon.refresh()
             return;
         }
-        var jsonData = rPlayerDataReader.readJsonUrl(url,currMediaJsonDirUrl);
-        if (jsonData && jsonData.list) {
-            userData = Object.values(jsonData.list);
-            if(userData.length) {
-                userData.pop();
-                userJsonUrl = url;
-                currUserName = userData[0].name;
-                showNotification("用户数据加载成功", "已登录用户：" + (userData[0].name || "未知用户"), "#3b82f6");
-                if(mediaData.length) {
-                    var video = mediaData[currentIndex];
-                    if(typeof userData[0].like !== "undefined") {
-                        if(typeof video.path === "string") {
-                            if(userData[0].like.indexOf(video.path) !== -1) {
-                                likeIcon.holdHovered = true;
-                            }
-                        } else {
-                            if(userData[0].like.indexOf(video.path[0]) !== -1) {
-                                likeIcon.holdHovered = true;
-                            }
-                        }
-                    }
-                    if(typeof userData[0].bookMark !== "undefined") {
-                        if(typeof video.path === "string") {
-                            if(userData[0].bookMark.indexOf(video.path) !== -1) {
-                                bookMarkIcon.holdHovered = true;
-                            }
-                        } else {
-                            if(userData[0].bookMark.indexOf(video.path[0]) !== -1) {
-                                bookMarkIcon.holdHovered = true;
-                            }
-                        }
-                    }
-                    if(typeof userData[0].star !== "undefined") {
-                        if(typeof video.path === "string") {
-                            if(userData[0].star.indexOf(video.path) !== -1) {
-                                starIcon.holdHovered = true;
-                            }
-                        } else {
-                            if(userData[0].star.indexOf(video.path[0]) !== -1) {
-                                starIcon.holdHovered = true;
-                            }
-                        }
-                    }
-                    likeIcon.refresh()
-                    bookMarkIcon.refresh()
-                    starIcon.refresh()
-                }
-            } else {
-                showNotification("用户数据为空", "用户配置文件无效", "#f59e0b");
-            }
-        } else {
-            showNotification("用户数据加载失败", "无法解析用户JSON文件", "#ef4444");
-        }
+        beginJsonRead(url, "user", currMediaJsonDirUrl);
     }
 
-    function updateMediaJsonUrl(index) {
-        if(mediaJsonUrl) {
-            rPlayerDataReader.updateMediaJsonUrl(mediaJsonUrl, mediaData[index]);
+    function applyUserJson(url, jsonData, error) {
+        if (error || !jsonData || !Array.isArray(jsonData.list)) {
+            showNotification("用户数据加载失败", error || "JSON缺少有效的list数组", "#ef4444");
+            return;
         }
+
+        var users = jsonData.list.filter(function(user) {
+            return user && typeof user === "object" && typeof user.name === "string";
+        });
+        if (!users.length) {
+            showNotification("用户数据为空", "用户配置文件无效", "#f59e0b");
+            return;
+        }
+
+        userData = users;
+        userJsonUrl = url;
+        currUserName = users[0].name;
+        showNotification("用户数据加载成功", "已登录用户：" + (currUserName || "未知用户"), "#3b82f6");
+        refreshUserActionIcons();
+    }
+
+    function refreshUserActionIcons() {
+        likeIcon.holdHovered = false;
+        bookMarkIcon.holdHovered = false;
+        starIcon.holdHovered = false;
+        if (userData.length && mediaData.length) {
+            var user = userData[0];
+            var mediaPath = mediaData[currentIndex].path;
+            var primaryPath = Array.isArray(mediaPath) ? mediaPath[0] : mediaPath;
+            likeIcon.holdHovered = Array.isArray(user.like) && user.like.indexOf(primaryPath) !== -1;
+            bookMarkIcon.holdHovered = Array.isArray(user.bookMark)
+                && user.bookMark.indexOf(primaryPath) !== -1;
+            starIcon.holdHovered = Array.isArray(user.star) && user.star.indexOf(primaryPath) !== -1;
+        }
+        likeIcon.refresh();
+        bookMarkIcon.refresh();
+        starIcon.refresh();
+    }
+
+    function readUserInfoJsonUrl(url) {
+        beginJsonRead(url, "userInfo", "");
+    }
+
+    function applyUserInfoJson(jsonData, error) {
+        if (error || !jsonData || !Array.isArray(jsonData.list) || !jsonData.list.length) {
+            showNotification("无法加载用户信息", error || "用户信息文件为空或格式无效", "#ef4444");
+            return;
+        }
+        var user = jsonData.list.find(function(item) {
+            return item && typeof item === "object";
+        });
+        if (!user) {
+            showNotification("无法加载用户信息", "未找到有效的用户记录", "#ef4444");
+            return;
+        }
+        videoView.parent.showUserInfoDialog(user);
+    }
+
+    function updateMediaJsonUrl(index, updatedData) {
+        if(mediaJsonUrl) {
+            var data = updatedData || mediaData[index];
+            if (rPlayerDataReader.updateMediaJsonUrl(mediaJsonUrl, data)) {
+                if (updatedData) {
+                    var updatedMedia = mediaData.slice();
+                    updatedMedia[index] = updatedData;
+                    mediaData = updatedMedia;
+                }
+                return true;
+            }
+            showNotification("保存失败", "请确认数据源是可写的本地JSON文件", "#ef4444");
+            return false;
+        }
+        showNotification("保存失败", "当前媒体数据没有可写入的本地JSON文件", "#ef4444");
+        return false;
     }
 
     function updateUserJsonUrl() {
         if(userJsonUrl) {
-            var saveData = JSON.parse(JSON.stringify(userData))
-            if(saveData.length) {
-                for(var i = 0; i < saveData[0]["like"].length; i++) {
-                    if(typeof saveData[0]["like"][i] === "string") {
-                        saveData[0]["like"][i] = saveData[0]["like"][i].replace(currMediaJsonDirUrl, "{JSON_PATH}");
+            if (userData.length) {
+                var saveData = JSON.parse(JSON.stringify(userData[0]));
+                for (var key of ["like", "bookMark", "star", "image"]) {
+                    if (!Array.isArray(saveData[key])) {
+                        continue;
+                    }
+                    for (var i = 0; i < saveData[key].length; i++) {
+                        if (currMediaJsonDirUrl && typeof saveData[key][i] === "string") {
+                            saveData[key][i] = saveData[key][i].replace(
+                                currMediaJsonDirUrl, "{JSON_PATH}");
+                        }
                     }
                 }
-                for(var i = 0; i < saveData[0]["bookMark"].length; i++) {
-                    if(typeof saveData[0]["bookMark"][i] === "string") {
-                        saveData[0]["bookMark"][i] = saveData[0]["bookMark"][i].replace(currMediaJsonDirUrl, "{JSON_PATH}");
-                    }
-                }
-                for(var i = 0; i < saveData[0]["star"].length; i++) {
-                    if(typeof saveData[0]["star"][i] === "string") {
-                        saveData[0]["star"][i] = saveData[0]["star"][i].replace(currMediaJsonDirUrl, "{JSON_PATH}");
-                    }
-                }
-                for(var i = 0; i < saveData[0]["image"].length; i++) {
-                    if(typeof saveData[0]["image"][i] === "string") {
-                        saveData[0]["image"][i] = saveData[0]["image"][i].replace(currMediaJsonDirUrl, "{JSON_PATH}");
-                    }
+                if (rPlayerDataReader.updateUserJsonUrl(userJsonUrl, saveData)) {
+                    return true;
                 }
             }
-            rPlayerDataReader.updateUserJsonUrl(userJsonUrl, saveData[0]);
+            showNotification("保存失败", "请确认用户数据源是可写的本地JSON文件", "#ef4444");
+            return false;
         }
+        return false;
     }
 
     function updateUserList(item,enable) {
+        if (!userData.length) {
+            return;
+        }
+        var oldList = Array.isArray(userData[0][item]) ? userData[0][item].slice() : null;
         if(enable) {
-            if(userData.length) {
-                if(typeof userData[0][item] === "undefined") {
-                    userData[0][item] = [];
-                }
-                if(typeof mediaData[currentIndex].path === "string") {
-                    if(userData[0][item].indexOf(mediaData[currentIndex].path) === -1) {
-                        userData[0][item].push(mediaData[currentIndex].path);
-                    }
-                } else {
-                    if(userData[0][item].indexOf(mediaData[currentIndex].path[0]) === -1) {
-                        userData[0][item].push(mediaData[currentIndex].path[0]);
-                    }
-                }
-                updateUserJsonUrl();
+            if (oldList === null) {
+                userData[0][item] = [];
+            }
+            var path = mediaData[currentIndex].path;
+            var keyPath = Array.isArray(path) ? path[0] : path;
+            if (userData[0][item].indexOf(keyPath) === -1) {
+                userData[0][item].push(keyPath);
             }
         } else {
-            if(userData.length) {
-                if(typeof userData[0][item] !== "undefined") {
-                    if(typeof mediaData[currentIndex].path === "string") {
-                        var index = userData[0][item].indexOf(mediaData[currentIndex].path);
-                        if(index !== -1) {
-                            userData[0][item].splice(index, 1);
-                        }
-                    } else {
-                        var index = userData[0][item].indexOf(mediaData[currentIndex].path[0]);
-                        if(index !== -1) {
-                            userData[0][item].splice(index, 1);
-                        }
-                    }
-                    updateUserJsonUrl();
-                }
+            if (oldList === null) {
+                return;
             }
+            var currentPath = mediaData[currentIndex].path;
+            var currentKeyPath = Array.isArray(currentPath) ? currentPath[0] : currentPath;
+            var index = userData[0][item].indexOf(currentKeyPath);
+            if (index !== -1) {
+                userData[0][item].splice(index, 1);
+            }
+        }
+        if (!updateUserJsonUrl()) {
+            if (oldList === null) {
+                delete userData[0][item];
+            } else {
+                userData[0][item] = oldList;
+            }
+            refreshUserActionIcons();
         }
     }
 
     function updateVideoInfo(title,info) {
         if(mediaData.length) {
-            videoTitle.text = title;
-            videoInfo.text = info;
-            mediaData[currentIndex].info = info;
-            mediaData[currentIndex].title = title;
-            updateMediaJsonUrl(currentIndex);
-            showNotification("信息已更新", "视频信息保存成功", "#10b981");
+            var updatedMedia = Object.assign({}, mediaData[currentIndex], {
+                info: info,
+                title: title
+            });
+            if (updateMediaJsonUrl(currentIndex, updatedMedia)) {
+                videoTitle.text = title;
+                videoInfo.text = info;
+                showNotification("信息已更新", "视频信息保存成功", "#10b981");
+            }
         }
     }
 
     function updateVideoComment(list) {
         if(mediaData.length) {
-            mediaData[currentIndex].comment = list;
-            updateMediaJsonUrl(currentIndex);
-            showNotification("评论已更新", "共 " + list.length + " 条评论", "#8b5cf6");
+            var updatedMedia = Object.assign({}, mediaData[currentIndex], {comment: list});
+            if (updateMediaJsonUrl(currentIndex, updatedMedia)) {
+                showNotification("评论已更新", "共 " + list.length + " 条评论", "#8b5cf6");
+            }
         }
     }
 
@@ -275,47 +367,7 @@ Item {
         } else {
             starNum.text = video.star;
         }
-        likeIcon.holdHovered = false;
-        bookMarkIcon.holdHovered = false;
-        starIcon.holdHovered = false;
-        if(userData.length) {
-            if(typeof userData[0].like !== "undefined") {
-                if(typeof video.path === "string") {
-                    if(userData[0].like.indexOf(video.path) !== -1) {
-                        likeIcon.holdHovered = true;
-                    }
-                } else {
-                    if(userData[0].like.indexOf(video.path[0]) !== -1) {
-                        likeIcon.holdHovered = true;
-                    }
-                }
-            }
-            if(typeof userData[0].bookMark !== "undefined") {
-                if(typeof video.path === "string") {
-                    if(userData[0].bookMark.indexOf(video.path) !== -1) {
-                        bookMarkIcon.holdHovered = true;
-                    }
-                } else {
-                    if(userData[0].bookMark.indexOf(video.path[0]) !== -1) {
-                        bookMarkIcon.holdHovered = true;
-                    }
-                }
-            }
-            if(typeof userData[0].star !== "undefined") {
-                if(typeof video.path === "string") {
-                    if(userData[0].star.indexOf(video.path) !== -1) {
-                        starIcon.holdHovered = true;
-                    }
-                } else {
-                    if(userData[0].star.indexOf(video.path[0]) !== -1) {
-                        starIcon.holdHovered = true;
-                    }
-                }
-            }
-        }
-        likeIcon.refresh()
-        bookMarkIcon.refresh()
-        starIcon.refresh()
+        refreshUserActionIcons();
     }
 
     function hideUI(enable){
@@ -414,17 +466,7 @@ Item {
                     }
                     var imgPath = String(videoIcon.source);
                     var jsonPath = imgPath.substring(0, imgPath.lastIndexOf("/")) + "/data.json";
-                    var jsonData = rPlayerDataReader.readJsonUrl(jsonPath);
-                    if (jsonData && jsonData.list) {
-                        var data = Object.values(jsonData.list);
-                        if(data.length) {
-                            videoView.parent.showUserInfoDialog(data[0]);
-                        } else {
-                            showNotification("用户信息为空", "未找到用户详细信息", "#f59e0b");
-                        }
-                    } else {
-                        showNotification("无法加载用户信息", "用户信息文件读取失败", "#ef4444");
-                    }
+                    readUserInfoJsonUrl(jsonPath);
                 }
             }
             onLongPressed: {
@@ -478,17 +520,7 @@ Item {
                     }
                     var imgPath = String(videoIcon2.source);
                     var jsonPath = imgPath.substring(0, imgPath.lastIndexOf("/")) + "/data.json";
-                    var jsonData = rPlayerDataReader.readJsonUrl(jsonPath);
-                    if (jsonData && jsonData.list) {
-                        var data = Object.values(jsonData.list);
-                        if(data.length) {
-                            videoView.parent.showUserInfoDialog(data);
-                        } else {
-                            showNotification("用户信息为空", "未找到用户详细信息", "#f59e0b");
-                        }
-                    } else {
-                        showNotification("无法加载用户信息", "用户信息文件读取失败", "#ef4444");
-                    }
+                    readUserInfoJsonUrl(jsonPath);
                 }
             }
             onLongPressed: {
@@ -680,17 +712,15 @@ Item {
             onClicked: {
                 if(mediaData.length) {
                     var curr = parseInt(likeNum.text);
-                    if(holdHovered) {
-                        likeNum.text = curr-1;
-                        showNotification("取消点赞", "点赞数：" + likeNum.text, "#6b7280");
-                    } else {
-                        likeNum.text = curr+1;
-                        showNotification("点赞成功", "点赞数：" + likeNum.text, "#e74c3c");
+                    var next = curr + (holdHovered ? -1 : 1);
+                    var updatedMedia = Object.assign({}, mediaData[currentIndex], {like: next});
+                    if (updateMediaJsonUrl(currentIndex, updatedMedia)) {
+                        likeNum.text = next;
+                        holdHovered = !holdHovered;
+                        showNotification(holdHovered ? "点赞成功" : "取消点赞",
+                                         "点赞数：" + next, holdHovered ? "#e74c3c" : "#6b7280");
+                        updateUserList("like", holdHovered);
                     }
-                    mediaData[currentIndex].like = parseInt(likeNum.text);
-                    updateMediaJsonUrl(currentIndex);
-                    holdHovered = !holdHovered;
-                    updateUserList("like",holdHovered);
                 }
             }
         }
@@ -732,17 +762,15 @@ Item {
             onClicked: {
                 if(mediaData.length) {
                     var curr = parseInt(bookMarkNum.text);
-                    if(holdHovered) {
-                        bookMarkNum.text = curr-1;
-                        showNotification("取消收藏", "收藏数：" + bookMarkNum.text, "#6b7280");
-                    } else {
-                        bookMarkNum.text = curr+1;
-                        showNotification("收藏成功", "收藏数：" + bookMarkNum.text, "#3498db");
+                    var next = curr + (holdHovered ? -1 : 1);
+                    var updatedMedia = Object.assign({}, mediaData[currentIndex], {bookMark: next});
+                    if (updateMediaJsonUrl(currentIndex, updatedMedia)) {
+                        bookMarkNum.text = next;
+                        holdHovered = !holdHovered;
+                        showNotification(holdHovered ? "收藏成功" : "取消收藏",
+                                         "收藏数：" + next, holdHovered ? "#3498db" : "#6b7280");
+                        updateUserList("bookMark", holdHovered);
                     }
-                    mediaData[currentIndex].bookMark = parseInt(bookMarkNum.text);
-                    updateMediaJsonUrl(currentIndex);
-                    holdHovered = !holdHovered;
-                    updateUserList("bookMark",holdHovered);
                 }
             }
         }
@@ -784,17 +812,15 @@ Item {
             onClicked: {
                 if(mediaData.length) {
                     var curr = parseInt(starNum.text);
-                    if(holdHovered) {
-                        starNum.text = curr-1;
-                        showNotification("取消星标", "星标数：" + starNum.text, "#6b7280");
-                    } else {
-                        starNum.text = curr+1;
-                        showNotification("星标成功", "星标数：" + starNum.text, "#f1c40f");
+                    var next = curr + (holdHovered ? -1 : 1);
+                    var updatedMedia = Object.assign({}, mediaData[currentIndex], {star: next});
+                    if (updateMediaJsonUrl(currentIndex, updatedMedia)) {
+                        starNum.text = next;
+                        holdHovered = !holdHovered;
+                        showNotification(holdHovered ? "星标成功" : "取消星标",
+                                         "星标数：" + next, holdHovered ? "#f1c40f" : "#6b7280");
+                        updateUserList("star", holdHovered);
                     }
-                    mediaData[currentIndex].star = parseInt(starNum.text);
-                    updateMediaJsonUrl(currentIndex);
-                    holdHovered = !holdHovered;
-                    updateUserList("star",holdHovered);
                 }
             }
         }

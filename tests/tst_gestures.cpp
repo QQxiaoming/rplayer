@@ -314,6 +314,80 @@ private slots:
         QCOMPARE(users.size(), 1);
         QCOMPARE(users.first().toMap().value("like").toList(), QVariantList{QStringLiteral("one")});
     }
+
+    void profileGalleryAndDisclosureReset() {
+        view.hide();
+        QQuickView profile;
+        profile.setResizeMode(QQuickView::SizeRootObjectToView);
+        profile.resize(1080, 1920);
+        profile.setSource(QUrl::fromLocalFile(QStringLiteral(RPLAYER_QML_DIR "/UserInfoView.qml")));
+        QCOMPARE(profile.status(), QQuickView::Ready);
+        profile.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&profile));
+        profile.requestActivate();
+        QTRY_VERIFY(profile.isActive());
+
+        QObject *root = profile.rootObject();
+        QObject *gallery = root->findChild<QObject *>("profileImages");
+        auto *bioButton = root->findChild<QQuickItem *>("profileBioToggle");
+        auto *attrButton = root->findChild<QQuickItem *>("profileAttrToggle");
+        auto *chart = root->findChild<QQuickItem *>("profileChart");
+        QVERIFY(gallery && bioButton && attrButton && chart);
+        const QVariantMap first{
+            {"name", "Author"},
+            {"info", "Biography"},
+            {"image", QStringList{
+                QUrl::fromLocalFile(directory.filePath("image0.png")).toString(),
+                QUrl::fromLocalFile(directory.filePath("image1.png")).toString()
+            }},
+            {"attr", QVariantList{QVariantMap{{"name", "A"}, {"value", 0.8}},
+                                   QVariantMap{{"name", "B"}, {"value", 0.5}},
+                                   QVariantMap{{"name", "C"}, {"value", 0.3}}}}
+        };
+        QVERIFY(QMetaObject::invokeMethod(root, "setInfo", Q_ARG(QVariant, first)));
+        QTRY_COMPARE(gallery->property("count").toInt(), 2);
+        QCOMPARE(root->property("attributes").toList().size(), 3);
+
+        const QPoint start(800, 500);
+        const QPoint end(250, 500);
+        QTest::touchEvent(&profile, touchDevice).press(0, start, &profile);
+        QTest::qWait(50);
+        QTest::touchEvent(&profile, touchDevice).move(0, QPoint(700, 500), &profile);
+        QTest::qWait(50);
+        QTest::touchEvent(&profile, touchDevice).move(0, QPoint(500, 500), &profile);
+        QTest::qWait(50);
+        QTest::touchEvent(&profile, touchDevice).move(0, end, &profile);
+        QTest::qWait(50);
+        QTest::touchEvent(&profile, touchDevice).release(0, end, &profile);
+        QTRY_COMPARE_WITH_TIMEOUT(gallery->property("currentIndex").toInt(), 1, 2000);
+
+        auto clickItem = [&profile](QQuickItem *item) {
+            const QPoint point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+            QTest::mouseClick(&profile, Qt::LeftButton, Qt::NoModifier, point);
+        };
+        clickItem(bioButton);
+        QTRY_VERIFY(root->property("userInfoVisible").toBool());
+        clickItem(attrButton);
+        QTRY_VERIFY(root->property("userAttrVisible").toBool());
+        QVERIFY(chart->isVisible());
+
+        QObject *scroll = root->findChild<QObject *>("profileScroll");
+        QVERIFY(scroll);
+        QTRY_VERIFY(scroll->property("contentHeight").toReal() > profile.height());
+        QVERIFY(scroll->setProperty("contentY", 200.0));
+
+        const QVariantMap second{{"name", "Other"}};
+        QVERIFY(QMetaObject::invokeMethod(root, "setInfo", Q_ARG(QVariant, second)));
+        QTRY_COMPARE(gallery->property("count").toInt(), 0);
+        QCOMPARE(scroll->property("contentY").toReal(), 0.0);
+        QVERIFY(!root->property("userInfoVisible").toBool());
+        QVERIFY(!root->property("userAttrVisible").toBool());
+        QVERIFY(root->property("attributes").toList().isEmpty());
+        QVERIFY(!bioButton->isVisible());
+        QVERIFY(!attrButton->isVisible());
+        QVERIFY(!chart->isVisible());
+        view.show();
+    }
 };
 
 QTEST_MAIN(GestureTests)

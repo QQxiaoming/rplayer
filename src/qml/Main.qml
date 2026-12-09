@@ -46,6 +46,7 @@ Window {
         Rectangle {
             width: 440
             height: 70
+            visible: stackView.currentItem !== userInfoDialog
             anchors.top: toolButton.top
             anchors.topMargin: 10
             anchors.horizontalCenter: parent.horizontalCenter
@@ -88,6 +89,7 @@ Window {
 
         ToolButton {
             id: toolButton2
+            visible: stackView.currentItem !== userInfoDialog
             anchors.right: parent.right
             contentItem: Text {
                 id: toolButtonText2

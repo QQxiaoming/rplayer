@@ -1,264 +1,354 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import "JsonArrays.js" as JsonArrays
 
 Item {
+    id: root
     implicitHeight: 1920
     implicitWidth: 1080
-    
+
     property bool userInfoVisible: false
     property bool userAttrVisible: false
+    property var images: []
+    property var attributes: []
+    property string userName: ""
+    property string userInfo: ""
+    readonly property real unit: width / 1080
 
     Rectangle {
-        id: rectangle
         anchors.fill: parent
-        color: "black"
+        color: "#0d1018"
+    }
 
-        Flickable {
-            id: flickable
-            anchors.fill: parent
-            contentWidth: parent.width
-            contentHeight: column.implicitHeight
-            clip: true // 确保内容不会超出边界
+    Flickable {
+        id: flickable
+        objectName: "profileScroll"
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: content.height
+        flickableDirection: Flickable.VerticalFlick
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
-            Column {
-                id: column
-                width: flickable.width
-                spacing: 20 // 控制子组件之间的间距
+        ScrollBar.vertical: ScrollBar {}
 
-                Image {
-                    id: userImage
-                    property var sourceList: [""]
-                    property int index: 0
-                    width: parent.width
-                    height: width
-                    fillMode: Image.PreserveAspectFit
-                    source: userImage.sourceList[userImage.index]
+        Column {
+            id: content
+            width: parent.width
+            spacing: 0
+
+            Item {
+                width: parent.width
+                height: 110 * root.unit
+            }
+
+            Item {
+                width: parent.width
+                height: gallery.height
+
+                Rectangle {
+                    id: gallery
+                    objectName: "profileGallery"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - 96 * root.unit
+                    height: Math.min(width * 0.92, root.height * 0.58)
+                    radius: 32 * root.unit
+                    color: "#1d2331"
+                    clip: true
+
+                    SwipeView {
+                        id: imagesView
+                        objectName: "profileImages"
+                        anchors.fill: parent
+                        interactive: false
+                        clip: true
+
+                        Repeater {
+                            model: root.images
+                            delegate: Image {
+                                id: profileImage
+                                required property var modelData
+                                source: modelData
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: profileImage.status === Image.Error
+                                    text: qsTr("图片无法加载")
+                                    color: "#8993a5"
+                                    font.pixelSize: 40 * root.unit
+                                }
+                            }
+                        }
+                    }
 
                     MultiPointTouchArea {
                         anchors.fill: parent
-                        enabled: true
-                        onReleased: function(touchPoints) {
-                            if (userImage.sourceList.length <= 1) {
-                                return;
-                            }
-                            if (touchPoints.length === 1) {
-                                var touchPoint = touchPoints[0];
-                                if (touchPoint.startX - touchPoint.x > 100) {
-                                    userImage.index = userImage.index + 1;
-                                    if (userImage.index >= userImage.sourceList.length) {
-                                        userImage.index = 0;
-                                    }
-                                    userImage.source = userImage.sourceList[userImage.index];
-                                } else if (touchPoint.startX - touchPoint.x < -100) {
-                                    userImage.index = userImage.index - 1;
-                                    if (userImage.index < 0) {
-                                        userImage.index = userImage.sourceList.length - 1;
-                                    }
-                                    userImage.source = userImage.sourceList[userImage.index];
-                                }
+                        enabled: imagesView.count > 1
+                        maximumTouchPoints: 1
+                        onGestureStarted: function(gesture) {
+                            var point = gesture.touchPoints[0];
+                            if (Math.abs(point.x - point.startX) > Math.abs(point.y - point.startY))
+                                gesture.grab();
+                        }
+                        onReleased: function(points) {
+                            if (points.length !== 1) return;
+                            var point = points[0];
+                            var dx = point.x - point.startX;
+                            if (Math.abs(dx) > gallery.width * 0.1
+                                    && Math.abs(dx) > Math.abs(point.y - point.startY)) {
+                                imagesView.currentIndex = (imagesView.currentIndex
+                                    + (dx < 0 ? 1 : -1) + imagesView.count) % imagesView.count;
                             }
                         }
                     }
-                }
 
-                Item {
-                    width: parent.width
-                    height: userName.implicitHeight
-                    
                     Text {
-                        id: userName
-                        width: parent.width
-                        color: "white"
-                        font.pixelSize: 70
-                        horizontalAlignment: Text.AlignHCenter
+                        anchors.centerIn: parent
+                        visible: root.images.length === 0
+                        text: qsTr("暂无头像")
+                        color: "#8993a5"
+                        font.pixelSize: 40 * root.unit
                     }
-                }
 
-                Item {
-                    width: parent.width
-                    height: userInfo.implicitHeight
-                    
-                    Text {
-                        id: userInfo
-                        width: parent.width
-                        color: "white"
-                        font.pixelSize: 50
-                        wrapMode: Text.WrapAnywhere
-                        horizontalAlignment: Text.AlignLeft
-                        visible: userInfoVisible
-                        
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: userInfoVisible = !userInfoVisible
-                        }
-                    }
-                    
-                    Item {
-                        anchors.fill: parent
-                        visible: !userInfoVisible
-                        
-                        ParticleEffect {
-                            anchors.fill: parent
-                            particleCount: height
-                            speedMultiplier: 2.0
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: userInfoVisible = true
-                            }
-                        }
-                    }
-                }
+                    Rectangle {
+                        visible: imagesView.count > 1
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 28 * root.unit
+                        width: imageCount.implicitWidth + 32 * root.unit
+                        height: 54 * root.unit
+                        radius: height / 2
+                        color: "#aa10131b"
 
-                Item {
-                    width: parent.width
-                    height: parent.width
-                    
-                    Canvas {
-                        id: userAttr
-                        width: parent.width
-                        height: parent.width
-                        visible: userAttrVisible
-
-                        property var list: [
-                            {name: "Strength", value: 0.8},
-                            {name: "Agility", value: 0.6},
-                            {name: "Intelligence", value: 0.7},
-                            {name: "Charisma", value: 0.5},
-                            {name: "Endurance", value: 0.9},
-                            {name: "Luck", value: 0.4}
-                        ] // 六维属性数据
-
-                        onPaint: {
-                            var ctx = userAttr.getContext("2d");
-                            ctx.clearRect(0, 0, userAttr.width, userAttr.height);
-
-                            // 检查数据是否有效
-                            if (!userAttr.list || userAttr.list.length === 0) {
-                                return;
-                            }
-
-                            var centerX = userAttr.width / 2;
-                            var centerY = userAttr.height / 2;
-                            var radius = Math.min(userAttr.width, userAttr.height) / 3;
-                            var numDimensions = userAttr.list.length;
-
-                            // 绘制六边形网格
-                            ctx.strokeStyle = "white";
-                            ctx.lineWidth = 1;
-                            for (var i = 1; i <= 5; i++) {
-                                ctx.beginPath();
-                                for (var j = 0; j < numDimensions; j++) {
-                                    var angle = (Math.PI * 2 / numDimensions) * j;
-                                    var x = centerX + Math.cos(angle) * (radius * i / 5);
-                                    var y = centerY + Math.sin(angle) * (radius * i / 5);
-                                    if (j === 0) {
-                                        ctx.moveTo(x, y);
-                                    } else {
-                                        ctx.lineTo(x, y);
-                                    }
-                                }
-                                ctx.closePath();
-                                ctx.stroke();
-                            }
-
-                            for (var n = 0; n < numDimensions; n++) {
-                                var angle = (Math.PI * 2 / numDimensions) * n;
-                                var x = centerX + Math.cos(angle) * radius;
-                                var y = centerY + Math.sin(angle) * radius;
-                                ctx.beginPath();
-                                ctx.moveTo(centerX, centerY);
-                                ctx.lineTo(x, y);
-                                ctx.stroke();
-                            }
-
-                            // 绘制属性数据
-                            ctx.fillStyle = "rgb(255, 0, 204)";
-                            ctx.beginPath();
-                            for (var k = 0; k < numDimensions; k++) {
-                                var dataAngle = (Math.PI * 2 / numDimensions) * k;
-                                var dataX = centerX + Math.cos(dataAngle) * (radius * userAttr.list[k].value);
-                                var dataY = centerY + Math.sin(dataAngle) * (radius * userAttr.list[k].value);
-                                if (k === 0) {
-                                    ctx.moveTo(dataX, dataY);
-                                } else {
-                                    ctx.lineTo(dataX, dataY);
-                                }
-                            }
-                            ctx.closePath();
-                            ctx.fill();
-
-                            ctx.fillStyle = "white";
-                            ctx.font = "50px Arial";
-                            for (var m = 0; m < numDimensions; m++) {
-                                var labelAngle = (Math.PI * 2 / numDimensions) * m;
-                                var labelX = centerX + Math.cos(labelAngle) * (radius + 50); // 调整为 50px 的偏移
-                                var labelY = centerY + Math.sin(labelAngle) * (radius + 50); // 调整为 50px 的偏移
-
-                                // 根据文本宽度和高度调整位置，使文本居中
-                                var textWidth = ctx.measureText(userAttr.list[m].name).width;
-                                var textHeight = 50; // 假设字体大小为 50px
-                                ctx.fillText(userAttr.list[m].name, labelX - textWidth / 2, labelY + textHeight / 4);
-                            }
-                        }
-                        
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: userAttrVisible = !userAttrVisible
-                        }
-                    }
-                    
-                    Item {
-                        anchors.fill: parent
-                        visible: !userAttrVisible
-                        
-                        ParticleEffect {
-                            anchors.fill: parent
-                            particleCount: height
-                            speedMultiplier: 2.0
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: userAttrVisible = true
-                            }
+                        Text {
+                            id: imageCount
+                            anchors.centerIn: parent
+                            text: (imagesView.currentIndex + 1) + " / " + imagesView.count
+                            color: "white"
+                            font.pixelSize: 28 * root.unit
                         }
                     }
                 }
             }
-        }
-    }
 
-    function jsonArrayValues(value) {
-        return JsonArrays.values(value) || [];
+            Column {
+                width: parent.width - 112 * root.unit
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 28 * root.unit
+
+                Item { width: 1; height: 12 * root.unit }
+
+                Text {
+                    width: parent.width
+                    text: root.userName || qsTr("未命名作者")
+                    color: "#f6f7fb"
+                    font.pixelSize: 64 * root.unit
+                    font.bold: true
+                    wrapMode: Text.Wrap
+                }
+
+                Rectangle {
+                    width: 72 * root.unit
+                    height: 6 * root.unit
+                    radius: height / 2
+                    color: "#ec75a7"
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: bioColumn.height + 64 * root.unit
+                    radius: 28 * root.unit
+                    color: "#191f2c"
+                    border.color: "#2b3445"
+                    border.width: Math.max(1, 2 * root.unit)
+
+                    Column {
+                        id: bioColumn
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 32 * root.unit
+                        width: parent.width - 64 * root.unit
+                        spacing: 20 * root.unit
+
+                        Text {
+                            text: qsTr("关于作者")
+                            color: "#f6f7fb"
+                            font.pixelSize: 42 * root.unit
+                            font.bold: true
+                        }
+
+                        Text {
+                            objectName: "profileBio"
+                            width: parent.width
+                            text: !root.userInfo ? qsTr("暂无简介")
+                                  : root.userInfoVisible ? root.userInfo : qsTr("简介已隐藏")
+                            color: root.userInfoVisible ? "#d8dce7" : "#8993a5"
+                            font.pixelSize: 34 * root.unit
+                            lineHeight: 1.35
+                            wrapMode: Text.WrapAnywhere
+                        }
+
+                        Button {
+                            objectName: "profileBioToggle"
+                            visible: root.userInfo !== ""
+                            width: bioLabel.implicitWidth + 48 * root.unit
+                            height: 68 * root.unit
+                            onClicked: root.userInfoVisible = !root.userInfoVisible
+                            contentItem: Text {
+                                id: bioLabel
+                                text: root.userInfoVisible ? qsTr("收起简介") : qsTr("查看简介")
+                                color: "#f3a5c5"
+                                font.pixelSize: 30 * root.unit
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                radius: height / 2
+                                color: parent.pressed ? "#553548" : "#332633"
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: attrColumn.height + 64 * root.unit
+                    radius: 28 * root.unit
+                    color: "#191f2c"
+                    border.color: "#2b3445"
+                    border.width: Math.max(1, 2 * root.unit)
+
+                    Column {
+                        id: attrColumn
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 32 * root.unit
+                        width: parent.width - 64 * root.unit
+                        spacing: 20 * root.unit
+
+                        Text {
+                            text: qsTr("作者属性")
+                            color: "#f6f7fb"
+                            font.pixelSize: 42 * root.unit
+                            font.bold: true
+                        }
+
+                        Text {
+                            visible: !root.userAttrVisible || root.attributes.length === 0
+                            text: root.attributes.length === 0 ? qsTr("暂无属性")
+                                  : qsTr("属性已隐藏")
+                            color: "#8993a5"
+                            font.pixelSize: 34 * root.unit
+                        }
+
+                        Canvas {
+                            id: chart
+                            objectName: "profileChart"
+                            width: parent.width
+                            height: width
+                            visible: root.userAttrVisible && root.attributes.length > 0
+
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                var count = root.attributes.length;
+                                if (!count) return;
+                                var cx = width / 2;
+                                var cy = height / 2;
+                                var radius = width * 0.31;
+                                var angleStep = Math.PI * 2 / count;
+                                ctx.lineWidth = Math.max(1, 2 * root.unit);
+                                ctx.strokeStyle = "#445063";
+                                for (var level = 1; level <= 4; ++level) {
+                                    ctx.beginPath();
+                                    for (var i = 0; i < count; ++i) {
+                                        var angle = -Math.PI / 2 + angleStep * i;
+                                        var x = cx + Math.cos(angle) * radius * level / 4;
+                                        var y = cy + Math.sin(angle) * radius * level / 4;
+                                        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                                    }
+                                    ctx.closePath();
+                                    ctx.stroke();
+                                }
+                                for (var axis = 0; axis < count; ++axis) {
+                                    var a = -Math.PI / 2 + angleStep * axis;
+                                    ctx.beginPath();
+                                    ctx.moveTo(cx, cy);
+                                    ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
+                                    ctx.stroke();
+                                }
+                                ctx.beginPath();
+                                for (var point = 0; point < count; ++point) {
+                                    var p = -Math.PI / 2 + angleStep * point;
+                                    var value = Number(root.attributes[point].value);
+                                    value = isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+                                    var px = cx + Math.cos(p) * radius * value;
+                                    var py = cy + Math.sin(p) * radius * value;
+                                    if (point === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                                }
+                                ctx.closePath();
+                                ctx.fillStyle = "rgba(236, 117, 167, 0.42)";
+                                ctx.fill();
+                                ctx.strokeStyle = "#ec75a7";
+                                ctx.stroke();
+                                ctx.fillStyle = "#d8dce7";
+                                ctx.font = (28 * root.unit) + "px sans-serif";
+                                ctx.textAlign = "center";
+                                ctx.textBaseline = "middle";
+                                for (var label = 0; label < count; ++label) {
+                                    var la = -Math.PI / 2 + angleStep * label;
+                                    var name = String(root.attributes[label].name || "");
+                                    var lx = cx + Math.cos(la) * radius * 1.28;
+                                    var ly = cy + Math.sin(la) * radius * 1.28;
+                                    ctx.fillText(name, lx, ly, width * 0.3);
+                                }
+                            }
+                            onVisibleChanged: if (visible) requestPaint()
+                            onWidthChanged: requestPaint()
+                        }
+
+                        Button {
+                            objectName: "profileAttrToggle"
+                            visible: root.attributes.length > 0
+                            width: attrLabel.implicitWidth + 48 * root.unit
+                            height: 68 * root.unit
+                            onClicked: root.userAttrVisible = !root.userAttrVisible
+                            contentItem: Text {
+                                id: attrLabel
+                                text: root.userAttrVisible ? qsTr("收起属性") : qsTr("查看属性")
+                                color: "#f3a5c5"
+                                font.pixelSize: 30 * root.unit
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                radius: height / 2
+                                color: parent.pressed ? "#553548" : "#332633"
+                            }
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 36 * root.unit }
+            }
+        }
     }
 
     function setInfo(info) {
-        userImage.sourceList = typeof info.image === "string"
-            ? [info.image]
-            : jsonArrayValues(info.image);
-        userName.text = typeof info.name === "string" ? info.name : "";
-        userInfo.text = typeof info.info === "string" ? info.info : "";
-        
-        var attributes = jsonArrayValues(info.attr);
-        if (attributes.length && userAttr) {
-            userAttr.list = attributes;
-        }
-        
-        if (userImage.sourceList.length > 0) {
-            userImage.index = 0;
-            userImage.source = userImage.sourceList[userImage.index];
-        } else {
-            userImage.index = 0;
-            userImage.source = "";
-        }
-        
-        // 安全地触发重绘
-        if (userAttr) {
-            userAttr.requestPaint();
-        }
-        
-        // 重置所有遮罩状态
+        images = typeof info.image === "string" && info.image !== ""
+                ? [info.image] : (JsonArrays.values(info.image) || []);
+        userName = typeof info.name === "string" ? info.name : "";
+        userInfo = typeof info.info === "string" ? info.info : "";
+        attributes = (JsonArrays.values(info.attr) || []).filter(function(attribute) {
+            return attribute && typeof attribute === "object";
+        });
+        imagesView.currentIndex = 0;
+        flickable.cancelFlick();
+        flickable.contentY = 0;
         userInfoVisible = false;
         userAttrVisible = false;
+        chart.requestPaint();
     }
 }

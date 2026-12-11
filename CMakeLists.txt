@@ -155,7 +155,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
     # Include iOS-specific source to control idle timer (prevent screen dimming)
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        platform/ios/Assets.xcassets
         src/platform/ios/ios_idle_timer.mm
+    )
+    set_source_files_properties(platform/ios/Assets.xcassets PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources
     )
 endif()
 
